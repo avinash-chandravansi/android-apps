@@ -21,16 +21,16 @@ enum class Tone(val label: String, @DrawableRes val card: Int, @ColorRes val bg:
 
 enum class Show(val label: String) { IMPORTANT("Important only"), ALL("Everything") }
 enum class Look(val label: String) { COLOR("App colours"), OLED("OLED outline") }
-enum class AiEngine(val label: String) { OFF("Off"), LOCAL("On-device"), CLOUD("Cloud") }
+enum class AiEngine(val label: String) { OFF("Off"), LOCAL("On-device"), CLOUD("Gemini API") }
 enum class AiStyle(val label: String, val prompt: String) {
     CONCISE("Concise", "Be crisp and factual."),
     FRIENDLY("Friendly", "Sound warm and human, like a helpful friend."),
     PLAYFUL("Playful", "Be lightly witty, but never at the expense of clarity."),
 }
+/** Gemini API models (Google AI Studio). Flash-Lite is plenty for one-line summaries. */
 val AI_MODELS = listOf(
-    "nvidia/nemotron-3.5-bolt-e4b" to "Bolt · fastest",
-    "nvidia/nemotron-3.5-lightning-30b-a3b" to "Lightning · balanced",
-    "nvidia/nemotron-3-ultra-550b-a55b" to "Ultra · best",
+    "gemini-3.5-flash-lite" to "Gemini 3.5 Flash-Lite · fastest",
+    "gemini-3.8-flash" to "Gemini 3.8 Flash · smarter",
 )
 
 data class Settings(
@@ -47,7 +47,7 @@ data class Settings(
     val look: Look = Look.COLOR,
     val engine: AiEngine = AiEngine.OFF,
     val aiKey: String = "",
-    val aiModel: String = AI_MODELS[1].first,
+    val aiModel: String = AI_MODELS[0].first,
     val aiStyle: AiStyle = AiStyle.CONCISE,
     val localModelPath: String = "",
     val localModelName: String = "",
@@ -75,7 +75,8 @@ class Prefs(private val ctx: Context) {
             p[K.interval] ?: d.intervalSec, runCatching { Tone.valueOf(p[K.tone]!!) }.getOrDefault(d.tone), p[K.hide] ?: d.hideText, p[K.excluded] ?: d.excluded,
             runCatching { Show.valueOf(p[K.show]!!) }.getOrDefault(d.show), runCatching { Look.valueOf(p[K.look]!!) }.getOrDefault(d.look),
             runCatching { AiEngine.valueOf(p[K.engine]!!) }.getOrElse { if (p[K.ai] == true) AiEngine.CLOUD else d.engine },
-            p[K.aiKey] ?: d.aiKey, p[K.aiModel] ?: d.aiModel, runCatching { AiStyle.valueOf(p[K.aiStyle]!!) }.getOrDefault(d.aiStyle),
+            (p[K.aiKey] ?: d.aiKey).takeUnless { it.startsWith("nvapi-") } ?: "",
+            (p[K.aiModel] ?: d.aiModel).takeUnless { it.startsWith("nvidia/") } ?: d.aiModel, runCatching { AiStyle.valueOf(p[K.aiStyle]!!) }.getOrDefault(d.aiStyle),
             p[K.localPath] ?: d.localModelPath, p[K.localName] ?: d.localModelName, p[K.charging] ?: d.chargingOnly)
     }
     fun now(): Settings = runBlocking { flow.first() }

@@ -92,7 +92,7 @@ class Vm(app: Application) : AndroidViewModel(app) {
     val test = MutableStateFlow<String?>(null)
     /** Runs one sample right now (the only time AI runs with the screen on: you asked for it). */
     fun testAi(s: Settings) = viewModelScope.launch {
-        test.value = if (s.engine == AiEngine.LOCAL) "Loading model and thinking…" else "Asking ${s.aiModel.substringAfter('/')}…"
+        test.value = if (s.engine == AiEngine.LOCAL) "Loading model and thinking…" else "Asking ${s.aiModel}…"
         test.value = withContext(Dispatchers.IO) {
             val t0 = System.currentTimeMillis()
             runCatching {
@@ -261,24 +261,27 @@ private fun AiGroup(s: Settings, vm: Vm) {
 
         if (s.engine == AiEngine.CLOUD) {
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth(), label = { Text("NVIDIA API key") }, placeholder = { Text("nvapi-…") }, singleLine = true,
+            OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Gemini API key") }, placeholder = { Text("AIza…") }, singleLine = true,
                 visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 trailingIcon = { IconButton({ show = !show }) { Icon(if (show) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, "Show key") } },
-                supportingText = { Text("Free key at build.nvidia.com. Stored only on this phone.") })
-            FilledTonalButton({ vm.update { it.copy(aiKey = key) } }, enabled = key != s.aiKey) { Text("Save key") }
+                supportingText = { Text("Free key from Google AI Studio. Stored only on this phone.") })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton({ vm.update { it.copy(aiKey = key) } }, enabled = key != s.aiKey) { Text("Save key") }
+                TextButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Get a free key") }
+            }
             Text("Model", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             AI_MODELS.forEach { (id, label) ->
                 Row(Modifier.fillMaxWidth().clickable { vm.update { it.copy(aiModel = id) } }, verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(s.aiModel == id, { vm.update { it.copy(aiModel = id) } }); Text(label)
                 }
             }
-            OutlinedTextField(custom, { custom = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Or another model ID") }, placeholder = { Text("nvidia/…") },
+            OutlinedTextField(custom, { custom = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Or another model name") }, placeholder = { Text("gemini-…") },
                 trailingIcon = { if (custom.isNotBlank()) TextButton({ vm.update { it.copy(aiModel = custom) } }) { Text("Use") } })
             Surface(Modifier.padding(top = 12.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Row(Modifier.padding(12.dp)) {
                     Icon(Icons.Filled.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Cloud sends notification text to NVIDIA. OTP/PIN-looking text is never sent. On-device keeps everything on your phone.",
+                    Text("Gemini API sends notification text to Google. On the free tier Google may use it to improve its products. OTP/PIN-looking text is never sent. On-device keeps everything on your phone.",
                         Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

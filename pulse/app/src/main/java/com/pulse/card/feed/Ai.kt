@@ -13,14 +13,14 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Rewrites notifications into a card line + next action, with an on-device model or NVIDIA
- * Nemotron. Nothing is generated while you use the phone: [Summarizer] runs batches when the
+ * Rewrites notifications into a card line + next action, with an on-device model or the
+ * Gemini API. Nothing is generated while you use the phone: [Summarizer] runs batches when the
  * screen goes off. Results are cached on disk, so each message is processed once.
  */
 object Ai {
     data class Result(val line: String, val action: String?)
 
-    private const val URL_CHAT = "https://integrate.api.nvidia.com/v1/chat/completions"
+    private const val GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/"
     private val cache = ConcurrentHashMap<String, Result>()
     private var file: File? = null
     @Volatile var lastError: String? = null; private set
@@ -67,30 +67,40 @@ object Ai {
             val prompt = "${system(s)}\n\n${user(i)}"
             parse(llm.generate(if (s.localModelName.contains("gemma", true)) "<start_of_turn>user\n$prompt<end_of_turn>\n<start_of_turn>model\n" else prompt))
         }
-        AiEngine.CLOUD -> chat(s.aiKey, s.aiModel, system(s), user(i), 300)?.let(::parse)
+        AiEngine.CLOUD -> chat(s.aiKey, s.aiModel, system(s), user(i), 1024)?.let(::parse)
         AiEngine.OFF -> null
     }
 
-    /** Raw cloud call; throws with a readable message. */
+    /** Gemini API (generativelanguage.googleapis.com). Returns the model's text or throws with a readable message. */
     fun chat(key: String, model: String, system: String, user: String, maxTokens: Int): String? {
-        val body = JSONObject().put("model", model).put("temperature", 0.3).put("max_tokens", maxTokens).put("stream", false)
-            .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(JSONObject().put("role", "user").put("content", user)))
-        val c = (URL(URL_CHAT).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"; connectTimeout = 10_000; readTimeout = 25_000; doOutput = true
-            setRequestProperty("Authorization", "Bearer ${key.trim()}"); setRequestProperty("Content-Type", "application/json"); setRequestProperty("Accept", "application/json")
+        val body = JSONObject()
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
+            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", user)))))
+            .put("generationConfig", JSONObject().put("temperature", 0.3).put("maxOutputTokens", maxTokens).put("responseMimeType", "application/json"))
+        val c = (URL("$GEMINI${model.trim().removePrefix("models/")}:generateContent").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; connectTimeout = 10_000; readTimeout = 30_000; doOutput = true
+            setRequestProperty("x-goog-api-key", key.trim()); setRequestProperty("Content-Type", "application/json")
         }
         try {
             c.outputStream.use { it.write(body.toString().toByteArray()) }
             val code = c.responseCode
             val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
-            if (code !in 200..299) throw IllegalStateException(when (code) {
-                401, 403 -> "Key rejected ($code). Check the key on build.nvidia.com."
-                404 -> "Model not found ($code). Pick another model."
-                429 -> "Rate limited (429). Free tier allows a limited number of requests per minute."
-                else -> "HTTP $code: ${text.take(160)}"
-            })
-            val msg = JSONObject(text).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
-            return msg.optString("content").takeIf { it.isNotBlank() && it != "null" }
+            if (code !in 200..299) {
+                val msg = runCatching { JSONObject(text).getJSONObject("error").getString("message") }.getOrDefault(text.take(160))
+                throw IllegalStateException(when {
+                    code == 400 && msg.contains("API key", true) -> "Key not valid. Copy it again from aistudio.google.com/apikey."
+                    code == 403 -> "Key not allowed ($code): $msg"
+                    code == 404 -> "Model “$model” not found. Pick another model."
+                    code == 429 -> "Rate limited (429). The free tier has a per-minute limit; it will retry next time the screen is off."
+                    else -> "HTTP $code: $msg"
+                })
+            }
+            val cand = JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)
+                ?: error("No answer (the request may have been blocked by safety filters).")
+            val parts = cand.optJSONObject("content")?.optJSONArray("parts") ?: return null
+            // Skip "thought" parts some models return; keep the answer text.
+            return (0 until parts.length()).map { parts.getJSONObject(it) }.filter { !it.optBoolean("thought") }
+                .joinToString("") { it.optString("text") }.takeIf { it.isNotBlank() }
         } finally { c.disconnect() }
     }
 
