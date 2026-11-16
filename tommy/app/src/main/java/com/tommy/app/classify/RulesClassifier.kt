@@ -32,6 +32,7 @@ class RulesClassifier {
             urgentText.containsMatchIn(body) -> Verdict(Priority.URGENT, "Financial or safety keyword.", true)
             n.category == "call" || n.category == "alarm" || n.pkg in calls ->
                 Verdict(Priority.URGENT, "Call or alarm.", true)
+            n.isConversation -> Verdict(Priority.IMPORTANT, "Android marked this as a conversation.", true)
             n.category == "msg" || n.pkg in messaging ->
                 Verdict(Priority.IMPORTANT, "Direct personal message.", true)
             n.category == "email" ->
@@ -41,7 +42,11 @@ class RulesClassifier {
                 Verdict(Priority.IMPORTANT, "Reminder or order status.", true)
             lowText.containsMatchIn(body) || n.category == "promo" || n.category == "social" || n.pkg in social ->
                 Verdict(Priority.LOW, "Promo, social or news update.", true)
+            n.sysImportance in 0..1 -> Verdict(Priority.SILENT, "Android channel is minimal/silent.", true)
+            n.sysImportance == 2 && !importantText.containsMatchIn(body) ->
+                Verdict(Priority.LOW, "Android channel importance is low.", true)
             n.pkg in systemNoise -> Verdict(Priority.SILENT, "System/housekeeping notification.", true)
+            n.sysImportance >= 4 -> Verdict(Priority.IMPORTANT, "App set high-importance channel.", false)
             else -> Verdict(Priority.LOW, "No strong signal; defaulted to low.", false)
         }
     }

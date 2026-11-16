@@ -4,7 +4,9 @@ import android.content.Context
 import com.tommy.app.data.*
 
 /** Raw notification as seen by the listener. */
-data class Incoming(val pkg: String, val appName: String, val title: String, val text: String, val category: String?)
+data class Incoming(val pkg: String, val appName: String, val title: String, val text: String, val category: String?,
+    /** Android's own ranking signals (NotificationListenerService.Ranking). */
+    val sysImportance: Int = -1, val isConversation: Boolean = false, val channel: String = "")
 
 data class Decision(val priority: Priority, val source: Source, val reason: String, val passed: Boolean)
 

@@ -28,11 +28,15 @@ class TommyListenerService : NotificationListenerService() {
         val key = sbn.key
         val pkg = sbn.packageName
         val category = n.category
+        val rank = Ranking().also { getCurrentRanking().getRanking(key, it) }
+        val sysImportance = rank.importance
+        val conversation = rank.isConversation
+        val channel = rank.channel?.id.orEmpty()
         scope.launch {
             val s = app.settings.current()
             if (s.paused) return@launch
             val label = appLabel(pkg)
-            val d = app.pipeline.classify(Incoming(pkg, label, title, text, category))
+            val d = app.pipeline.classify(Incoming(pkg, label, title, text, category, sysImportance, conversation, channel))
             if (!d.passed) cancelNotification(key)
             app.db.dao().insert(
                 AlertEntity(
