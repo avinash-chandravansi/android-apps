@@ -9,7 +9,7 @@ class CountListener : NotificationListenerService() {
     companion object { val count = MutableStateFlow(-1) }
     private fun recount() {
         count.value = activeNotifications?.count { it.isClearable && it.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY == 0 } ?: -1
-        SignalWidget.updateAll(this)
+        Widgets.request(this)
     }
     override fun onListenerConnected() = recount()
     override fun onListenerDisconnected() { count.value = -1 }
