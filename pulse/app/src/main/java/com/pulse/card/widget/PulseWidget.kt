@@ -31,7 +31,8 @@ import java.util.concurrent.TimeUnit
  * is only woken when the content actually changes (new notification, alarm, refresh).
  */
 class PulseWidget : AppWidgetProvider() {
-    override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) { request(c); Refresh.schedule(c) }
+    override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) { request(c); Refresh.schedule(c) }   // new or periodic: only redraws if content changed
+    override fun onAppWidgetOptionsChanged(c: Context, m: AppWidgetManager, id: Int, o: android.os.Bundle) { lastSig.remove(id); request(c) }
     override fun onEnabled(c: Context) { Refresh.schedule(c) }
     override fun onDisabled(c: Context) { WorkManager.getInstance(c).cancelUniqueWork("pulse") }
     override fun onReceive(c: Context, i: Intent) {
@@ -41,6 +42,15 @@ class PulseWidget : AppWidgetProvider() {
 
     companion object {
         private val main = Handler(Looper.getMainLooper())
+        /** What each widget currently shows, so unchanged content is never re-sent (that would reset the slideshow). */
+        private val lastSig = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+        /** Which of the two identical root layouts each widget is on (see [views]). */
+        private val useB = java.util.concurrent.ConcurrentHashMap<Int, Boolean>()
+
+        fun signature(s: com.pulse.card.data.Settings, slides: List<Slide>, aspect: Float, dark: Boolean): Int =
+            listOf(s.look, s.intervalSec, s.transition, aspect, dark, slides.map {
+                listOf(it.id, it.title, it.text, it.badge, it.time, it.eyebrow, it.colorPkg, it.ai, it.avatar?.generationId)
+            }).hashCode()
         private val worker = Executors.newSingleThreadExecutor()
         private var pending: Runnable? = null
 
@@ -61,38 +71,45 @@ class PulseWidget : AppWidgetProvider() {
             ids.forEach { id ->
                 val o = mgr.getAppWidgetOptions(id)
                 val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH); val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
-                mgr.updateAppWidget(id, views(c, s, slides, if (w > 0 && h > 0) w / h.toFloat() else 2.2f))
+                val aspect = if (w > 0 && h > 0) w / h.toFloat() else 2.2f
+                val sig = signature(s, slides, aspect, AppColors.dark(c))
+                if (lastSig[id] == sig) return@forEach          // nothing visible changed: leave the running slideshow alone
+                lastSig[id] = sig
+                // Swap to the other (identical) root layout so the launcher builds a fresh slideshow:
+                // its flip timer and the first border line then start at the same moment.
+                val alt = !(useB[id] ?: false); useB[id] = alt
+                mgr.updateAppWidget(id, views(c, s, slides, aspect, alt))
             }
         }
 
         private val ASPECTS = listOf(1.7f, 2.2f, 2.7f, 3.2f)
         private fun res(c: Context, type: String, name: String) = c.resources.getIdentifier(name, type, c.packageName)
 
-        fun views(c: Context, s: com.pulse.card.data.Settings, slides: List<Slide>, aspect: Float = 2.2f): RemoteViews {
+        fun views(c: Context, s: com.pulse.card.data.Settings, slides: List<Slide>, aspect: Float = 2.2f, alt: Boolean = false): RemoteViews {
             val dark = AppColors.dark(c)
             val a = ASPECTS.minBy { kotlin.math.abs(it - aspect) }.toString().replace(".", "")
             val sec = com.pulse.card.data.INTERVALS.minBy { kotlin.math.abs(it - s.intervalSec) }
             val layout = res(c, "layout", "slide_a${a}_s$sec"); val track = res(c, "drawable", "ring_track_a$a")
-            val root = RemoteViews(c.packageName, s.transition.layout)
+            val root = RemoteViews(c.packageName, if (alt) res(c, "layout", c.resources.getResourceEntryName(s.transition.layout) + "_b") else s.transition.layout)
             root.setInt(R.id.flipper, "setFlipInterval", sec * 1000)
             slides.forEachIndexed { i, sl ->
                 val sc = AppColors.scheme(AppColors.seed(c, sl.colorPkg), s.look, dark)
-                root.addView(R.id.flipper, slideView(c, sl, i, slides.size, sc, layout, track))
+                root.addView(R.id.flipper, slideView(c, sl, i, slides.size, sc, layout, track, timer = slides.size > 1))
             }
             return root
         }
 
-        private fun slideView(c: Context, s: Slide, i: Int, n: Int, sc: Scheme, layout: Int, track: Int): RemoteViews {
+        private fun slideView(c: Context, s: Slide, i: Int, n: Int, sc: Scheme, layout: Int, track: Int, timer: Boolean): RemoteViews {
             val v = RemoteViews(c.packageName, layout)
             // Card: fill + app-coloured glow + outline (outline is the whole look in OLED mode).
             v.setInt(R.id.bg_fill, "setColorFilter", sc.fill)
             if (sc.showGlow) v.setInt(R.id.bg_glow, "setColorFilter", sc.glow) else v.setViewVisibility(R.id.bg_glow, View.GONE)
             // Border timer: faint track + bright line in the app's colour that runs around once per slide.
             v.setImageViewResource(R.id.bg_stroke, track)
-            if (Build.VERSION.SDK_INT >= 31) {
+            if (Build.VERSION.SDK_INT >= 31 && timer) {
                 v.setInt(R.id.bg_stroke, "setColorFilter", sc.track)
                 v.setColorStateList(R.id.ring, "setIndeterminateTintList", ColorStateList.valueOf(sc.stroke))
-            } else {   // older Android can't tint the running line: show a solid outline instead
+            } else {   // one slide (nothing to count down to) or older Android: solid outline
                 v.setInt(R.id.bg_stroke, "setColorFilter", sc.stroke); v.setViewVisibility(R.id.ring, View.GONE)
             }
 

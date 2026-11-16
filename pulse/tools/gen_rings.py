@@ -45,7 +45,7 @@ for a in ASPECTS:
     <target android:name="ring">
         <aapt:attr name="android:animation">
             <objectAnimator android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:valueType="floatType"
-                android:duration="{s * 1000}" android:interpolator="@android:interpolator/linear" android:repeatCount="infinite" android:repeatMode="restart" />
+                android:duration="{s * 1000}" android:interpolator="@android:interpolator/linear" />
         </aapt:attr>
     </target>
 </animated-vector>
