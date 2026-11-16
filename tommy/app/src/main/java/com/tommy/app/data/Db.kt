@@ -8,54 +8,85 @@ class Converters {
     @TypeConverter fun p(v: Priority) = v.name
     @TypeConverter fun p(v: String) = Priority.valueOf(v)
     @TypeConverter fun s(v: Source) = v.name
-    @TypeConverter fun s(v: String) = Source.valueOf(v)
+    @TypeConverter fun s2(v: String) = Source.valueOf(v)
+    @TypeConverter fun a(v: ActionType) = v.name
+    @TypeConverter fun a2(v: String) = ActionType.valueOf(v)
 }
 
-data class AppCount(val appName: String, val pkg: String, val n: Int)
+data class AppCount(val appName: String, val pkg: String, val n: Int, val muted: Int)
 data class DayCount(val day: Long, val total: Int, val passed: Int)
+data class HourCount(val h: Int, val n: Int)
+data class PriorityCount(val priority: Priority, val n: Int)
 
 @Dao
 interface AlertDao {
     @Insert suspend fun insert(a: AlertEntity): Long
+    @Query("SELECT * FROM alerts WHERE id = :id") suspend fun get(id: Long): AlertEntity?
 
     @Query("SELECT * FROM alerts WHERE archived = :archived ORDER BY time DESC LIMIT 500")
     fun observe(archived: Boolean): Flow<List<AlertEntity>>
+    @Query("SELECT * FROM alerts ORDER BY time DESC LIMIT :n") fun latest(n: Int): Flow<List<AlertEntity>>
+    @Query("SELECT * FROM alerts WHERE time >= :since ORDER BY time DESC") suspend fun since(since: Long): List<AlertEntity>
 
-    @Query("SELECT * FROM alerts ORDER BY time DESC LIMIT :n")
-    fun latest(n: Int): Flow<List<AlertEntity>>
+    @Query("SELECT COUNT(*) FROM alerts WHERE time >= :since") fun total(since: Long): Flow<Int>
+    @Query("SELECT COUNT(*) FROM alerts WHERE time >= :since AND passed = :passed") fun count(since: Long, passed: Boolean): Flow<Int>
+    @Query("SELECT priority, COUNT(*) AS n FROM alerts WHERE time >= :since GROUP BY priority") fun byPriority(since: Long): Flow<List<PriorityCount>>
 
-    @Query("SELECT COUNT(*) FROM alerts WHERE time >= :since")
-    fun total(since: Long): Flow<Int>
+    @Query("""SELECT appName, pkg, COUNT(*) AS n, SUM(CASE WHEN passed = 0 THEN 1 ELSE 0 END) AS muted
+              FROM alerts WHERE time >= :since GROUP BY pkg ORDER BY n DESC LIMIT :limit""")
+    fun topApps(since: Long, limit: Int): Flow<List<AppCount>>
 
-    @Query("SELECT COUNT(*) FROM alerts WHERE time >= :since AND passed = :passed")
-    fun count(since: Long, passed: Boolean): Flow<Int>
-
-    @Query("""SELECT appName, pkg, COUNT(*) AS n FROM alerts WHERE time >= :since
-              GROUP BY pkg ORDER BY n DESC LIMIT 6""")
-    fun topApps(since: Long): Flow<List<AppCount>>
-
-    /** Per local-day totals; day = epoch-day computed with the supplied tz offset. */
-    @Query("""SELECT (time + :tzOffset) / 86400000 AS day, COUNT(*) AS total,
+    @Query("""SELECT (time + :tz) / 86400000 AS day, COUNT(*) AS total,
               SUM(CASE WHEN passed = 1 THEN 1 ELSE 0 END) AS passed
               FROM alerts WHERE time >= :since GROUP BY day ORDER BY day""")
-    fun perDay(since: Long, tzOffset: Long): Flow<List<DayCount>>
+    fun perDay(since: Long, tz: Long): Flow<List<DayCount>>
 
-    @Query("""SELECT CAST(strftime('%H', (time + :tzOffset) / 1000, 'unixepoch') AS INTEGER) AS h
-              FROM alerts WHERE time >= :since GROUP BY h ORDER BY COUNT(*) DESC LIMIT 1""")
-    fun busiestHour(since: Long, tzOffset: Long): Flow<Int?>
+    @Query("""SELECT CAST(strftime('%H', (time + :tz) / 1000, 'unixepoch') AS INTEGER) AS h, COUNT(*) AS n
+              FROM alerts WHERE time >= :since GROUP BY h ORDER BY h""")
+    fun perHour(since: Long, tz: Long): Flow<List<HourCount>>
+
+    @Query("SELECT * FROM alerts WHERE passed = 0 AND digested = 0 AND priority != 'SILENT' ORDER BY time DESC")
+    suspend fun undigested(): List<AlertEntity>
+    @Query("UPDATE alerts SET digested = 1 WHERE id IN (:ids)") suspend fun markDigested(ids: List<Long>)
+
+    @Query("SELECT * FROM alerts WHERE snoozedUntil > 0 AND snoozedUntil <= :now") suspend fun dueSnoozes(now: Long): List<AlertEntity>
+    @Query("UPDATE alerts SET snoozedUntil = :until WHERE id = :id") suspend fun snooze(id: Long, until: Long)
 
     @Query("UPDATE alerts SET archived = :v WHERE id = :id") suspend fun archive(id: Long, v: Boolean)
-    @Query("UPDATE alerts SET priority = :p WHERE id = :id") suspend fun setPriority(id: Long, p: Priority)
+    @Query("UPDATE alerts SET priority = :p, source = 'MEMORY', reason = 'You relabelled this.' WHERE id = :id") suspend fun setPriority(id: Long, p: Priority)
     @Query("DELETE FROM alerts WHERE id = :id") suspend fun delete(id: Long)
     @Query("DELETE FROM alerts") suspend fun clear()
     @Query("DELETE FROM alerts WHERE time < :before") suspend fun prune(before: Long)
 }
 
-@Database(entities = [AlertEntity::class], version = 1, exportSchema = false)
+@Dao
+interface ActionDao {
+    @Insert suspend fun insert(a: ActionEntity)
+    @Query("SELECT * FROM actions WHERE done = :done ORDER BY time DESC LIMIT 200") fun observe(done: Boolean): Flow<List<ActionEntity>>
+    @Query("SELECT COUNT(*) FROM actions WHERE done = 0") fun pending(): Flow<Int>
+    @Query("UPDATE actions SET done = :v WHERE id = :id") suspend fun setDone(id: Long, v: Boolean)
+    @Query("DELETE FROM actions WHERE id = :id") suspend fun delete(id: Long)
+    @Query("DELETE FROM actions WHERE done = 1") suspend fun clearDone()
+    @Query("SELECT COUNT(*) FROM actions WHERE type = :t AND payload = :payload AND time > :since") suspend fun dup(t: ActionType, payload: String, since: Long): Int
+}
+
+@Dao
+interface MemoryDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(m: MemoryEntity)
+    @Query("SELECT * FROM memory WHERE pkg = :pkg AND `key` = :key") suspend fun get(pkg: String, key: String): MemoryEntity?
+    @Query("SELECT * FROM memory ORDER BY updated DESC") fun observe(): Flow<List<MemoryEntity>>
+    @Query("DELETE FROM memory WHERE pkg = :pkg AND `key` = :key") suspend fun delete(pkg: String, key: String)
+    @Query("DELETE FROM memory") suspend fun clear()
+}
+
+@Database(entities = [AlertEntity::class, ActionEntity::class, MemoryEntity::class], version = 2, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AlertDatabase : RoomDatabase() {
     abstract fun dao(): AlertDao
+    abstract fun actions(): ActionDao
+    abstract fun memory(): MemoryDao
     companion object {
-        fun create(c: Context) = Room.databaseBuilder(c, AlertDatabase::class.java, "tommy.db").build()
+        fun create(c: Context) = Room.databaseBuilder(c, AlertDatabase::class.java, "tommy.db")
+            .fallbackToDestructiveMigration().build()
     }
 }

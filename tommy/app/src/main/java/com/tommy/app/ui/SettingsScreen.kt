@@ -5,7 +5,6 @@ import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -19,131 +18,164 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tommy.app.data.*
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(vm: MainViewModel) {
     val ctx = LocalContext.current
     val s by vm.settings.collectAsStateWithLifecycle()
     val nano by vm.nanoStatus.collectAsStateWithLifecycle()
-    var picker by remember { mutableStateOf<String?>(null) }   // "white" | "black"
+    val memories by vm.memories.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var picker by remember { mutableStateOf<String?>(null) }   // white | black | perapp
     var addRule by remember { mutableStateOf(false) }
+    var timePick by remember { mutableStateOf<String?>(null) } // start | end
     LaunchedEffect(Unit) { vm.refreshNano() }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Settings", fontSize = 30.sp, fontWeight = FontWeight.Bold) }
+        item { ScreenTitle("Settings") }
 
-        item {
-            TCard(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Classification active", fontWeight = FontWeight.Bold)
-                        Text(if (listenerEnabled(ctx)) "Notification access granted" else "Notification access missing", color = Muted, fontSize = 13.sp)
-                    }
-                    Switch(!s.paused, { on -> vm.update { it.copy(paused = !on) } })
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton({ ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Notification access settings") }
+        item { Section("Triage") {
+            ToggleRow("Classification active", if (listenerEnabled(ctx)) "Notification access granted" else "Notification access missing", !s.paused) { on -> vm.update { it.copy(paused = !on) } }
+            TextButton({ ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Notification access settings") }
+            Divider()
+            Text("Ring through at or above", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Priority.URGENT, Priority.IMPORTANT, Priority.LOW).forEach { p -> FilterChip(s.threshold == p, { vm.update { it.copy(threshold = p) } }, { Text(p.label) }, leadingIcon = { Dot(p.tint) }) }
             }
-        }
+            Hint("Below this, alerts are removed from the shade and kept in the inbox.")
+        } }
 
-        item {
-            TCard(Modifier.fillMaxWidth()) {
-                Text("AI engine", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Spacer(Modifier.height(8.dp))
-                Engine.entries.forEach { e ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(s.engine == e, { vm.update { it.copy(engine = e) } })
-                        Text(e.label)
-                    }
-                }
-                Text(
-                    if (s.engine == Engine.RULES) "Keyword heuristics only. Instant, ~0% battery."
-                    else "Heuristics decide clear cases; Gemini Nano (on-device) only judges the unsure ones, so battery use stays tiny. Nano status: $nano. Falls back to heuristics if unavailable.",
-                    color = Muted, fontSize = 13.sp,
-                )
+        item { Section("Engine") {
+            Engine.entries.forEach { e -> Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(s.engine == e, { vm.update { it.copy(engine = e) } }); Text(e.label) } }
+            Hint(if (s.engine == Engine.RULES) "Keyword and Android-signal heuristics only. Instant, ~0% battery."
+                 else "Heuristics decide clear cases; Gemini Nano on-device judges only the unsure ones and writes the digest summary. Status: $nano.")
+            Divider(Modifier.padding(vertical = 8.dp))
+            ToggleRow("Learn from relabels", "Same app + sender gets the priority you chose next time", s.learn) { v -> vm.update { it.copy(learn = v) } }
+            ToggleRow("Extract actions", "OTPs, deliveries, bills, meetings into the Actions tab", s.extractActions) { v -> vm.update { it.copy(extractActions = v) } }
+        } }
+
+        item { Section("Quiet hours") {
+            ToggleRow("Enabled", "Only Urgent rings through; the rest waits in the inbox", s.quietEnabled) { v -> vm.update { it.copy(quietEnabled = v) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ timePick = "start" }, enabled = s.quietEnabled) { Text("From ${fmtMinutes(s.quietStart)}") }
+                OutlinedButton({ timePick = "end" }, enabled = s.quietEnabled) { Text("To ${fmtMinutes(s.quietEnd)}") }
             }
-        }
+        } }
 
-        item {
-            TCard(Modifier.fillMaxWidth()) {
-                Text("Ring through at or above", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(Priority.URGENT, Priority.IMPORTANT, Priority.LOW).forEach { p ->
-                        FilterChip(s.threshold == p, { vm.update { it.copy(threshold = p) } }, { Text(p.label) })
-                    }
-                }
-                Text("Anything below your choice is removed from the shade and kept in history.", color = Muted, fontSize = 13.sp)
+        item { Section("Digest") {
+            ToggleRow("Summary of muted alerts", "One quiet notification instead of many", s.digestEnabled) { v -> vm.update { it.copy(digestEnabled = v) } }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1, 2, 4, 8, 12).forEach { h -> FilterChip(s.digestHours == h, { vm.update { it.copy(digestHours = h) } }, { Text("${h}h") }, enabled = s.digestEnabled) }
             }
-        }
+        } }
 
-        item { AppListCard("Always alert", s.whitelist, vm, { picker = "white" }) { p -> vm.update { it.copy(whitelist = it.whitelist - p) } } }
-        item { AppListCard("Always mute", s.blacklist, vm, { picker = "black" }) { p -> vm.update { it.copy(blacklist = it.blacklist - p) } } }
+        item { AppList("Always alert", s.whitelist, vm, { picker = "white" }) { p -> vm.update { it.copy(whitelist = it.whitelist - p) } } }
+        item { AppList("Always mute", s.blacklist, vm, { picker = "black" }) { p -> vm.update { it.copy(blacklist = it.blacklist - p) } } }
 
-        item {
-            Text("REGEX OVERRIDES", color = Green, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.5.sp)
-            Text("Matched against title + text before any AI runs.", color = Muted, fontSize = 13.sp)
-        }
+        item { Section("Per-app threshold") {
+            Hint("Override the global threshold for specific apps.")
+            s.appThreshold.forEach { (pkg, p) ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+                    Text(vm.labelFor(pkg), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    listOf(Priority.URGENT, Priority.IMPORTANT, Priority.LOW).forEach { q ->
+                        FilterChip(p == q, { vm.update { it.copy(appThreshold = it.appThreshold + (pkg to q)) } }, { Text(q.label.take(3)) }, modifier = Modifier.padding(start = 4.dp))
+                    }
+                    IconButton({ vm.update { it.copy(appThreshold = it.appThreshold - pkg) } }) { Icon(Icons.Filled.Close, "Remove") }
+                }
+            }
+            TextButton({ picker = "perapp" }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text("Add app") }
+        } }
+
+        item { Section("Patterns") {
+            Hint("Regex matched against title + text before anything else runs.")
+        } }
         items(s.rules.size) { i ->
             val r = s.rules[i]
-            TCard(Modifier.fillMaxWidth()) {
-                Text(if (r.action == RuleAction.MUTE) "ALWAYS MUTE" else "ALWAYS ALERT", color = if (r.action == RuleAction.MUTE) Muted else Green, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text(r.pattern, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 4)
+            Panel(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (r.action == RuleAction.MUTE) "ALWAYS MUTE" else "ALWAYS ALERT", color = if (r.action == RuleAction.MUTE) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
                     Switch(r.enabled, { on -> vm.update { st -> st.copy(rules = st.rules.mapIndexed { j, x -> if (j == i) x.copy(enabled = on) else x }) } })
-                    Spacer(Modifier.weight(1f))
-                    IconButton({ vm.update { st -> st.copy(rules = st.rules.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Filled.Delete, "Delete", tint = Red) }
+                    IconButton({ vm.update { st -> st.copy(rules = st.rules.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Filled.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
                 }
+                Text(r.pattern, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 4)
             }
         }
         item {
-            Button({ addRule = true }, Modifier.fillMaxWidth()) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(8.dp)); Text("Add pattern rule") }
-            TextButton({ vm.update { it.copy(rules = com.tommy.app.data.Settings.DEFAULT_RULES) } }) { Text("Reset rules to defaults", color = Muted) }
+            Row { Button({ addRule = true }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Add pattern") }
+                  TextButton({ vm.update { it.copy(rules = com.tommy.app.data.Settings.DEFAULT_RULES) } }) { Text("Reset") } }
         }
+
+        item { Section("What Tommy learned") {
+            if (memories.isEmpty()) Hint("Nothing yet. Relabel an alert in the inbox to teach it.")
+            memories.take(30).forEach { m ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Dot(m.priority.tint); Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) { Text(m.key.ifBlank { "(no title)" }, fontWeight = FontWeight.SemiBold, maxLines = 1); Text("${vm.labelFor(m.pkg)} → ${m.priority.label}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    IconButton({ vm.forget(m) }) { Icon(Icons.Filled.Close, "Forget") }
+                }
+            }
+            if (memories.isNotEmpty()) TextButton({ vm.forgetAll() }) { Text("Forget everything", color = MaterialTheme.colorScheme.error) }
+        } }
+
+        item { Section("Data") {
+            Hint("Everything stays on this phone. History is pruned after 30 days.")
+            OutlinedButton({ scope.launch { ctx.startActivity(vm.exportCsv()) } }) { Icon(Icons.Filled.Share, null); Spacer(Modifier.width(6.dp)); Text("Export last 30 days (CSV)") }
+        } }
     }
 
     picker?.let { which ->
-        AppPickerDialog(vm, onDismiss = { picker = null }) { pkg ->
-            vm.update { st -> if (which == "white") st.copy(whitelist = st.whitelist + pkg, blacklist = st.blacklist - pkg) else st.copy(blacklist = st.blacklist + pkg, whitelist = st.whitelist - pkg) }
+        AppPicker(vm, { picker = null }) { pkg ->
+            vm.update { st -> when (which) {
+                "white" -> st.copy(whitelist = st.whitelist + pkg, blacklist = st.blacklist - pkg)
+                "black" -> st.copy(blacklist = st.blacklist + pkg, whitelist = st.whitelist - pkg)
+                else -> st.copy(appThreshold = st.appThreshold + (pkg to st.threshold))
+            } }
             picker = null
         }
     }
     if (addRule) AddRuleDialog({ addRule = false }) { r -> vm.update { it.copy(rules = it.rules + r) }; addRule = false }
+    timePick?.let { which ->
+        val init = if (which == "start") s.quietStart else s.quietEnd
+        val st = rememberTimePickerState(init / 60, init % 60)
+        AlertDialog({ timePick = null }, text = { TimePicker(st) },
+            confirmButton = { TextButton({ val m = st.hour * 60 + st.minute; vm.update { if (which == "start") it.copy(quietStart = m) else it.copy(quietEnd = m) }; timePick = null }) { Text("OK") } },
+            dismissButton = { TextButton({ timePick = null }) { Text("Cancel") } })
+    }
+}
+
+@Composable private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) = Panel(Modifier.fillMaxWidth()) {
+    Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(bottom = 6.dp)); content()
+}
+@Composable private fun Hint(t: String) = Text(t, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
+@Composable private fun ToggleRow(title: String, sub: String, v: Boolean, on: (Boolean) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+    Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.SemiBold); Text(sub, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) }
+    Switch(v, on)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AppListCard(title: String, pkgs: Set<String>, vm: MainViewModel, onAdd: () -> Unit, onRemove: (String) -> Unit) =
-    TCard(Modifier.fillMaxWidth()) {
-        Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            pkgs.forEach { p ->
-                InputChip(false, { onRemove(p) }, { Text(vm.labelFor(p)) }, trailingIcon = { Icon(Icons.Filled.Close, "Remove", Modifier.size(16.dp), tint = Red) })
-            }
-        }
-        TextButton(onAdd) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text("Select app") }
+private fun AppList(title: String, pkgs: Set<String>, vm: MainViewModel, onAdd: () -> Unit, onRemove: (String) -> Unit) = Section(title) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        pkgs.forEach { p -> InputChip(false, { onRemove(p) }, { Text(vm.labelFor(p)) }, trailingIcon = { Icon(Icons.Filled.Close, "Remove", Modifier.size(16.dp)) }) }
     }
+    TextButton(onAdd) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text("Add app") }
+}
 
 @Composable
-private fun AppPickerDialog(vm: MainViewModel, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+private fun AppPicker(vm: MainViewModel, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val apps by vm.installed.collectAsStateWithLifecycle()
     var q by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss, confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-        title = { Text("Choose app") },
-        text = {
-            Column {
-                OutlinedTextField(q, { q = it }, singleLine = true, placeholder = { Text("Search…") }, modifier = Modifier.fillMaxWidth())
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(apps.filter { q.isBlank() || it.label.contains(q, true) || it.pkg.contains(q, true) }, key = { it.pkg }) {
-                        TextButton({ onPick(it.pkg) }, Modifier.fillMaxWidth()) { Text(it.label, Modifier.fillMaxWidth()) }
-                    }
+    AlertDialog(onDismiss, confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text("Cancel") } }, title = { Text("Choose app") },
+        text = { Column {
+            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search…") })
+            LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                items(apps.filter { q.isBlank() || it.label.contains(q, true) || it.pkg.contains(q, true) }, key = { it.pkg }) {
+                    TextButton({ onPick(it.pkg) }, Modifier.fillMaxWidth()) { AppAvatar(it.label, 28); Spacer(Modifier.width(10.dp)); Text(it.label, Modifier.fillMaxWidth()) }
                 }
             }
-        },
-    )
+        } })
 }
 
 @Composable
@@ -151,19 +183,11 @@ private fun AddRuleDialog(onDismiss: () -> Unit, onAdd: (RegexRule) -> Unit) {
     var pattern by remember { mutableStateOf("") }
     var action by remember { mutableStateOf(RuleAction.MUTE) }
     val valid = pattern.isNotBlank() && runCatching { Regex(pattern) }.isSuccess
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("New pattern rule") },
-        text = {
-            Column {
-                OutlinedTextField(pattern, { pattern = it }, label = { Text("Regex, e.g. (?i)otp|bank") }, isError = pattern.isNotBlank() && !valid,
-                    keyboardOptions = KeyboardOptions.Default)
-                Row { RuleAction.entries.forEach { a ->
-                    FilterChip(action == a, { action = a }, { Text(if (a == RuleAction.MUTE) "Always mute" else "Always alert") }, modifier = Modifier.padding(end = 8.dp))
-                } }
-            }
-        },
+    AlertDialog(onDismiss, title = { Text("New pattern") },
+        text = { Column {
+            OutlinedTextField(pattern, { pattern = it }, label = { Text("Regex, e.g. (?i)otp|bank") }, isError = pattern.isNotBlank() && !valid)
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { RuleAction.entries.forEach { a -> FilterChip(action == a, { action = a }, { Text(if (a == RuleAction.MUTE) "Always mute" else "Always alert") }) } }
+        } },
         confirmButton = { TextButton({ onAdd(RegexRule(pattern, action)) }, enabled = valid) { Text("Add") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    )
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } })
 }

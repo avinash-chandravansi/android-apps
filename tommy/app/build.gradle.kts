@@ -12,8 +12,8 @@ android {
         applicationId = "com.tommy.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
     }
     buildTypes {
         release {
@@ -44,6 +44,8 @@ dependencies {
     implementation("androidx.room:room-ktx:2.7.2")
     ksp("androidx.room:room-compiler:2.7.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("androidx.core:core-ktx:1.15.0")
     // On-device Gemini Nano (AICore) via ML Kit GenAI Prompt API
     implementation("com.google.mlkit:genai-prompt:1.0.0-beta1")
 }
