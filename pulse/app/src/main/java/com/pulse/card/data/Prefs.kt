@@ -21,6 +21,7 @@ enum class Tone(val label: String, @DrawableRes val card: Int, @ColorRes val bg:
 
 enum class Show(val label: String) { IMPORTANT("Important only"), ALL("Everything") }
 enum class Look(val label: String) { COLOR("App colours"), OLED("OLED outline") }
+enum class AiEngine(val label: String) { OFF("Off"), LOCAL("On-device"), CLOUD("Cloud") }
 enum class AiStyle(val label: String, val prompt: String) {
     CONCISE("Concise", "Be crisp and factual."),
     FRIENDLY("Friendly", "Sound warm and human, like a helpful friend."),
@@ -44,11 +45,18 @@ data class Settings(
     val excluded: Set<String> = emptySet(),
     val show: Show = Show.IMPORTANT,
     val look: Look = Look.COLOR,
-    val ai: Boolean = false,
+    val engine: AiEngine = AiEngine.OFF,
     val aiKey: String = "",
     val aiModel: String = AI_MODELS[1].first,
     val aiStyle: AiStyle = AiStyle.CONCISE,
-) { val aiReady get() = ai && aiKey.isNotBlank() }
+    val localModelPath: String = "",
+    val localModelName: String = "",
+    val chargingOnly: Boolean = false,
+) {
+    val aiReady get() = when (engine) { AiEngine.OFF -> false; AiEngine.CLOUD -> aiKey.isNotBlank(); AiEngine.LOCAL -> localModelPath.isNotBlank() && java.io.File(localModelPath).exists() }
+    /** Which model the cached summaries belong to. */
+    val modelTag get() = if (engine == AiEngine.LOCAL) "local:$localModelName" else aiModel
+}
 
 private val Context.ds by preferencesDataStore("pulse")
 
@@ -57,7 +65,8 @@ class Prefs(private val ctx: Context) {
         val messages = booleanPreferencesKey("messages"); val alerts = booleanPreferencesKey("alerts"); val media = booleanPreferencesKey("media")
         val events = booleanPreferencesKey("events"); val alarm = booleanPreferencesKey("alarm"); val interval = intPreferencesKey("interval")
         val tone = stringPreferencesKey("tone"); val hide = booleanPreferencesKey("hide"); val excluded = stringSetPreferencesKey("excluded")
-        val show = stringPreferencesKey("show"); val look = stringPreferencesKey("look"); val ai = booleanPreferencesKey("ai")
+        val show = stringPreferencesKey("show"); val look = stringPreferencesKey("look"); val ai = booleanPreferencesKey("ai"); val engine = stringPreferencesKey("engine")
+        val localPath = stringPreferencesKey("localPath"); val localName = stringPreferencesKey("localName"); val charging = booleanPreferencesKey("chargingOnly")
         val aiKey = stringPreferencesKey("aiKey"); val aiModel = stringPreferencesKey("aiModel"); val aiStyle = stringPreferencesKey("aiStyle")
     }
     val flow: Flow<Settings> = ctx.ds.data.map { p ->
@@ -65,7 +74,9 @@ class Prefs(private val ctx: Context) {
         Settings(p[K.messages] ?: d.messages, p[K.alerts] ?: d.alerts, p[K.media] ?: d.media, p[K.events] ?: d.events, p[K.alarm] ?: d.alarm,
             p[K.interval] ?: d.intervalSec, runCatching { Tone.valueOf(p[K.tone]!!) }.getOrDefault(d.tone), p[K.hide] ?: d.hideText, p[K.excluded] ?: d.excluded,
             runCatching { Show.valueOf(p[K.show]!!) }.getOrDefault(d.show), runCatching { Look.valueOf(p[K.look]!!) }.getOrDefault(d.look),
-            p[K.ai] ?: d.ai, p[K.aiKey] ?: d.aiKey, p[K.aiModel] ?: d.aiModel, runCatching { AiStyle.valueOf(p[K.aiStyle]!!) }.getOrDefault(d.aiStyle))
+            runCatching { AiEngine.valueOf(p[K.engine]!!) }.getOrElse { if (p[K.ai] == true) AiEngine.CLOUD else d.engine },
+            p[K.aiKey] ?: d.aiKey, p[K.aiModel] ?: d.aiModel, runCatching { AiStyle.valueOf(p[K.aiStyle]!!) }.getOrDefault(d.aiStyle),
+            p[K.localPath] ?: d.localModelPath, p[K.localName] ?: d.localModelName, p[K.charging] ?: d.chargingOnly)
     }
     fun now(): Settings = runBlocking { flow.first() }
     suspend fun update(f: (Settings) -> Settings) {
@@ -73,7 +84,7 @@ class Prefs(private val ctx: Context) {
         ctx.ds.edit {
             it[K.messages] = s.messages; it[K.alerts] = s.alerts; it[K.media] = s.media; it[K.events] = s.events; it[K.alarm] = s.alarm
             it[K.interval] = s.intervalSec; it[K.tone] = s.tone.name; it[K.hide] = s.hideText; it[K.excluded] = s.excluded
-            it[K.show] = s.show.name; it[K.look] = s.look.name; it[K.ai] = s.ai; it[K.aiKey] = s.aiKey.trim(); it[K.aiModel] = s.aiModel.trim(); it[K.aiStyle] = s.aiStyle.name
+            it[K.show] = s.show.name; it[K.look] = s.look.name; it[K.engine] = s.engine.name; it[K.localPath] = s.localModelPath; it[K.localName] = s.localModelName; it[K.charging] = s.chargingOnly; it[K.aiKey] = s.aiKey.trim(); it[K.aiModel] = s.aiModel.trim(); it[K.aiStyle] = s.aiStyle.name
         }
     }
 }

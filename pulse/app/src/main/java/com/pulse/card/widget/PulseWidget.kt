@@ -55,8 +55,6 @@ class PulseWidget : AppWidgetProvider() {
             Feed.prune()
             val s = (c as App).prefs.now()
             mgr.updateAppWidget(ids, views(c, s, Slides.build(c, s)))
-            // Ask Nemotron for the slides that don't have a rewrite yet; redraw as each arrives.
-            if (s.aiReady) Ai.prefetch(Slides.candidates(s).take(8), s) { request(c) }
         }
 
         fun views(c: Context, s: com.pulse.card.data.Settings, slides: List<Slide>): RemoteViews {
@@ -88,11 +86,10 @@ class PulseWidget : AppWidgetProvider() {
             if (s.badge != null) { v.setTextViewText(R.id.badge, s.badge); v.setTextColor(R.id.badge, sc.fg); v.setInt(R.id.badge_bg, "setColorFilter", sc.chip) }
             else v.setViewVisibility(R.id.badge_box, View.GONE)
 
-            // Tap: the notification's own intent (opens the exact chat / order / song), else the app.
-            val pi = s.intent ?: (s.fallback ?: c.packageManager.getLaunchIntentForPackage(c.packageName))?.let {
-                PendingIntent.getActivity(c, (s.kind + s.title).hashCode(), it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            }
-            if (pi != null) v.setOnClickPendingIntent(R.id.slide, pi)
+            // Tap → OpenActivity: takes the slide off the card, then opens the notification's own target.
+            val open = Intent(c, com.pulse.card.ui.OpenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                .putExtra("id", s.id).putExtra("target", s.intent).putExtra("fallback", s.fallback)
+            v.setOnClickPendingIntent(R.id.slide, PendingIntent.getActivity(c, s.id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             return v
         }
     }

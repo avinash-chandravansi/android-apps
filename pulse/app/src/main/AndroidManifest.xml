@@ -9,6 +9,9 @@
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
 
+        <activity android:name=".ui.OpenActivity" android:exported="false" android:excludeFromRecents="true" android:noHistory="true"
+            android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <receiver android:name=".widget.PulseWidget" android:exported="true" android:label="Pulse">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

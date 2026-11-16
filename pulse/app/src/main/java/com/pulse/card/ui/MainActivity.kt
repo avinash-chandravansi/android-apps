@@ -70,10 +70,7 @@ data class AppEntry(val pkg: String, val label: String, val recent: Boolean)
 class Vm(app: Application) : AndroidViewModel(app) {
     private val a = app as App
     val settings = a.prefs.flow.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
-    val slides = combine(a.prefs.flow, Feed.items, Ai.version) { s, f, _ ->
-        if (s.aiReady) Ai.prefetch(Slides.candidates(s, f).take(8), s) { PulseWidget.request(a) }
-        Slides.build(a, s, f)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val slides = combine(a.prefs.flow, Feed.items, Ai.version, Feed.hidden) { s, f, _, _ -> Slides.build(a, s, f) }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val apps = MutableStateFlow<List<AppEntry>>(emptyList())
     fun loadApps() = viewModelScope.launch(Dispatchers.IO) {
@@ -93,15 +90,36 @@ class Vm(app: Application) : AndroidViewModel(app) {
     }
 
     val test = MutableStateFlow<String?>(null)
+    /** Runs one sample right now (the only time AI runs with the screen on: you asked for it). */
     fun testAi(s: Settings) = viewModelScope.launch {
-        test.value = "Asking ${s.aiModel.substringAfter('/')}…"
+        test.value = if (s.engine == AiEngine.LOCAL) "Loading model and thinking…" else "Asking ${s.aiModel.substringAfter('/')}…"
         test.value = withContext(Dispatchers.IO) {
+            val t0 = System.currentTimeMillis()
             runCatching {
                 val sample = com.pulse.card.feed.FeedItem("t", "com.whatsapp", "WhatsApp", com.pulse.card.feed.Kind.MESSAGE, "Priya",
                     "hey are we still on for dinner tonight?? i booked the place near the lake for 8:30, let me know if that works", System.currentTimeMillis(), 2)
-                val r = Ai.rewrite(sample, s.copy(ai = true)) ?: error("The model answered but not in the expected format.")
-                "✓ Works.\n“${r.line}”" + (r.action?.let { "\nAction: $it" } ?: "")
+                val r = if (s.engine == AiEngine.LOCAL) com.pulse.card.feed.LocalLlm.open(a, s.localModelPath).use { Ai.rewrite(sample, s, it) } else Ai.rewrite(sample, s)
+                r ?: error("The model answered but not in the expected format.")
+                "✓ ${(System.currentTimeMillis() - t0) / 100 / 10.0}s · “${r.line}”" + (r.action?.let { " → $it" } ?: "")
             }.getOrElse { "✗ ${it.message ?: it.javaClass.simpleName}" }
+        }
+    }
+
+    val importing = MutableStateFlow<String?>(null)
+    /** Copies a picked .task model into the app's private storage. */
+    fun importModel(uri: Uri) = viewModelScope.launch {
+        importing.value = "Copying model…"
+        importing.value = withContext(Dispatchers.IO) {
+            runCatching {
+                val name = a.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "model.task"
+                require(name.endsWith(".task") || name.endsWith(".litertlm") || name.endsWith(".bin")) { "Pick a .task model file (MediaPipe / LiteRT format)." }
+                val dir = java.io.File(a.filesDir, "models").apply { mkdirs() }
+                dir.listFiles()?.forEach { it.delete() }   // keep one model only
+                val out = java.io.File(dir, name)
+                a.contentResolver.openInputStream(uri)!!.use { i -> out.outputStream().use { o -> i.copyTo(o, 1 shl 20) } }
+                a.prefs.update { it.copy(localModelPath = out.absolutePath, localModelName = name, engine = AiEngine.LOCAL) }
+                "✓ ${name} · ${out.length() / 1_000_000} MB"
+            }.getOrElse { "✗ ${it.message}" }
         }
     }
 }
@@ -142,7 +160,7 @@ fun Home(vm: Vm = viewModel()) {
         LazyColumn(contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
                 PulseCard(slides, s.look, s.intervalSec)
-                Text("Live preview · each slide takes the colour of its app", Modifier.padding(top = 8.dp, start = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Live preview · tap a slide on your home screen to open it and clear it from the card", Modifier.padding(top = 8.dp, start = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!access) item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
@@ -199,34 +217,56 @@ fun Home(vm: Vm = viewModel()) {
     if (appsOpen) AppsSheet(vm, s) { appsOpen = false }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AiGroup(s: Settings, vm: Vm) {
     val ctx = LocalContext.current
     val test by vm.test.collectAsStateWithLifecycle()
+    val importing by vm.importing.collectAsStateWithLifecycle()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.importModel(uri) }
     var key by remember(s.aiKey) { mutableStateOf(s.aiKey) }
     var show by remember { mutableStateOf(false) }
     var custom by remember(s.aiModel) { mutableStateOf(if (AI_MODELS.none { it.first == s.aiModel }) s.aiModel else "") }
-    Group("AI rewrite") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer), Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_spark), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer) }
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text("Summarise with NVIDIA Nemotron", style = MaterialTheme.typography.bodyLarge)
-                Text("Clear one-liners and a next step on each card", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(s.ai, { v -> vm.update { it.copy(ai = v) } })
+
+    Group("AI summaries") {
+        Text("Turns each notification into one clear line and a next step. Runs only while your screen is off, so it never slows you down or drains battery while you use the phone.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 12.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            AiEngine.entries.forEachIndexed { i, e -> SegmentedButton(s.engine == e, { vm.update { it.copy(engine = e) } }, SegmentedButtonDefaults.itemShape(i, AiEngine.entries.size)) { Text(e.label) } }
         }
-        if (s.ai) {
+
+        if (s.engine == AiEngine.LOCAL) {
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth(), label = { Text("API key") }, placeholder = { Text("nvapi-…") }, singleLine = true,
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    Text(if (s.localModelName.isNotBlank()) s.localModelName else "No model yet", style = MaterialTheme.typography.titleSmall)
+                    Text("Private: nothing leaves your phone.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Text("Recommended: Gemma 3 1B (≈0.5 GB). Get it once:\n1. Open the Gemma 3 1B page on Hugging Face (litert-community) or Kaggle and accept Google's licence.\n2. Download the int4 “.task” file.\n3. Tap Import model and pick it.",
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton({ picker.launch(arrayOf("*/*")) }, enabled = importing?.startsWith("Copying") != true) { Text(if (s.localModelName.isBlank()) "Import model" else "Replace model") }
+                TextButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://huggingface.co/litert-community/Gemma3-1B-IT")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Open download page") }
+            }
+            if (importing != null) Text(importing!!, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Only while charging", style = MaterialTheme.typography.bodyLarge)
+                    Text("Zero battery cost; summaries appear after you plug in", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(s.chargingOnly, { v -> vm.update { it.copy(chargingOnly = v) } })
+            }
+        }
+
+        if (s.engine == AiEngine.CLOUD) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth(), label = { Text("NVIDIA API key") }, placeholder = { Text("nvapi-…") }, singleLine = true,
                 visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 trailingIcon = { IconButton({ show = !show }) { Icon(if (show) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, "Show key") } },
-                supportingText = { Text("Free key: build.nvidia.com → any Nemotron model → Get API key. Stored only on this phone.") })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton({ vm.update { it.copy(aiKey = key) } }, enabled = key != s.aiKey) { Text("Save key") }
-                TextButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://build.nvidia.com/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Get a key") }
-            }
+                supportingText = { Text("Free key at build.nvidia.com. Stored only on this phone.") })
+            FilledTonalButton({ vm.update { it.copy(aiKey = key) } }, enabled = key != s.aiKey) { Text("Save key") }
             Text("Model", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
             AI_MODELS.forEach { (id, label) ->
                 Row(Modifier.fillMaxWidth().clickable { vm.update { it.copy(aiModel = id) } }, verticalAlignment = Alignment.CenterVertically) {
@@ -235,21 +275,25 @@ private fun AiGroup(s: Settings, vm: Vm) {
             }
             OutlinedTextField(custom, { custom = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Or another model ID") }, placeholder = { Text("nvidia/…") },
                 trailingIcon = { if (custom.isNotBlank()) TextButton({ vm.update { it.copy(aiModel = custom) } }) { Text("Use") } })
+            Surface(Modifier.padding(top = 12.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Row(Modifier.padding(12.dp)) {
+                    Icon(Icons.Filled.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Cloud sends notification text to NVIDIA. OTP/PIN-looking text is never sent. On-device keeps everything on your phone.",
+                        Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        if (s.engine != AiEngine.OFF) {
             Text("Tone", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 AiStyle.entries.forEachIndexed { i, st -> SegmentedButton(s.aiStyle == st, { vm.update { it.copy(aiStyle = st) } }, SegmentedButtonDefaults.itemShape(i, AiStyle.entries.size)) { Text(st.label) } }
             }
             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton({ vm.testAi(s.copy(aiKey = key)) }, enabled = key.isNotBlank()) { Text("Test") }
+                OutlinedButton({ vm.testAi(if (s.engine == AiEngine.CLOUD) s.copy(aiKey = key) else s) }, enabled = if (s.engine == AiEngine.CLOUD) key.isNotBlank() else s.aiReady) { Text("Test now") }
                 if (test != null) Text(test!!, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium)
             }
-            Surface(Modifier.padding(top = 12.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Row(Modifier.padding(12.dp)) {
-                    Icon(Icons.Filled.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("With AI on, the text of notifications shown on the card is sent to NVIDIA to be rewritten. Codes that look like OTPs or PINs are never sent, and each message is sent once.",
-                        Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+            Ai.lastError?.let { Text("Last background error: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp)) }
         }
     }
 }

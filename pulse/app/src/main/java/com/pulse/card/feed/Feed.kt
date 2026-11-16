@@ -37,6 +37,14 @@ object Feed {
     val connected = MutableStateFlow(false)
     private const val KEEP_DISMISSED_MS = 3 * 3600_000L
 
+    /** Info slides (event / alarm) the user already tapped. */
+    val hidden = MutableStateFlow<Set<String>>(emptySet())
+    /** Tapped: it's been seen, take it off the card. */
+    fun remove(id: String) {
+        items.update { l -> l.filter { it.key != id } }
+        if (id.startsWith("event:") || id.startsWith("alarm:")) hidden.update { it + id }
+    }
+
     fun upsert(i: FeedItem) = items.update { l -> (listOf(i) + l.filter { it.key != i.key }).take(24) }
 
     /** Dismissed messages stay a while as "recent"; everything else leaves immediately. */

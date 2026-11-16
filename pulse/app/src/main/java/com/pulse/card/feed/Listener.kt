@@ -17,7 +17,7 @@ class Listener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) {
         val item = Feed.parse(this, sbn, Ranking().takeIf { rankingMap.getRanking(sbn.key, it) }) ?: return
-        Feed.upsert(item); PulseWidget.request(this)
+        Feed.upsert(item); PulseWidget.request(this); Summarizer.onNewItem(this)
     }
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         Feed.dismissed(sbn.key); PulseWidget.request(this)

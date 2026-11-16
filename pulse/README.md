@@ -15,7 +15,13 @@ conversations are waiting. It is never empty.
 - Each slide is painted in its app's icon colour (`feed/AppColors.kt`, androidx.palette). Looks:
   app colours (tinted fill + glow + outline) or OLED (pure black, outline in the app colour).
 - Show: important only, or everything from every app; per-app on/off for all installed apps.
-- Optional AI rewrite with NVIDIA Nemotron (`feed/Ai.kt`, build.nvidia.com OpenAI-compatible API):
+- AI engine: Off / On-device (MediaPipe LLM, e.g. Gemma 3 1B .task imported by the user, CPU) /
+  Cloud (NVIDIA Nemotron). Summaries are generated only while the screen is off
+  (`feed/Summarizer.kt`: SCREEN_OFF → WorkManager batch, battery-not-low, optional charging-only;
+  SCREEN_ON cancels). Results are cached on disk; the model is loaded per batch and closed after.
+- Tapping a slide goes through `ui/OpenActivity`, which removes it from the card and then fires the
+  notification's own PendingIntent (falls back to the app).
+- Cloud details: NVIDIA Nemotron (`feed/Ai.kt`, build.nvidia.com OpenAI-compatible API):
   one-line summary + next action per card. Key is entered in the app and stored on the device only.
   OTP/PIN-looking text is never sent; each message is sent once and cached; falls back to raw text.
 
