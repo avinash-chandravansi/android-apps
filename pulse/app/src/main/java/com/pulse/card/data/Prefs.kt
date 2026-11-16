@@ -36,13 +36,16 @@ val AI_MODELS = listOf(
     "gemini-3.8-flash" to "Gemini 3.8 Flash · smarter",
 )
 
+/** Slide lengths; each has its own border-timer animation (see tools/gen_rings.py). */
+val INTERVALS = listOf(3, 5, 8, 10, 12)
+
 data class Settings(
     val messages: Boolean = true,
     val alerts: Boolean = true,
     val media: Boolean = true,
     val events: Boolean = true,
     val alarm: Boolean = true,
-    val intervalSec: Int = 5,
+    val intervalSec: Int = 8,
     val tone: Tone = Tone.PRIMARY,
     val hideText: Boolean = false,
     val excluded: Set<String> = emptySet(),

@@ -55,6 +55,7 @@ class Shots {
         val host = FrameLayout(ctx).apply { setBackgroundColor(if (look == Look.OLED) 0xFF000000.toInt() else 0xFF15161A.toInt()); setPadding((16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt()) }
         val v = rv.apply(ctx, host)
         (v.findViewById<ViewFlipper>(R.id.flipper)).apply { stopFlipping(); displayedChild = index }
+        staticRings(v)
         host.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (140 * d).toInt()))
         paparazzi.snapshot(host, "${look.name.lowercase()}_${if (ai) "ai_" else ""}$index")
     }

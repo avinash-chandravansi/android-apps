@@ -208,9 +208,10 @@ fun Home(vm: Vm = viewModel()) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     Transition.entries.forEachIndexed { i, t -> SegmentedButton(s.transition == t, { vm.update { it.copy(transition = t) } }, SegmentedButtonDefaults.itemShape(i, Transition.entries.size)) { Text(t.label) } }
                 }
-                Text("Change every", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+                Text("Next slide when the border line completes a loop", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+                Text("Loop time", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    val opts = listOf(3, 5, 8, 12)
+                    val opts = INTERVALS
                     opts.forEachIndexed { i, sec -> SegmentedButton(s.intervalSec == sec, { vm.update { it.copy(intervalSec = sec) } }, SegmentedButtonDefaults.itemShape(i, opts.size)) { Text("${sec}s") } }
                 }
             } }

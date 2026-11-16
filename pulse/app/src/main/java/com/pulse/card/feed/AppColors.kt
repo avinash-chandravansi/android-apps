@@ -8,7 +8,7 @@ import com.pulse.card.R
 import com.pulse.card.data.Look
 
 /** Colours for one slide, derived from the app's icon. */
-data class Scheme(val fill: Int, val glow: Int, val stroke: Int, val fg: Int, val fgVar: Int, val accent: Int, val chip: Int, val showGlow: Boolean, val strokeWidthStrong: Boolean)
+data class Scheme(val fill: Int, val glow: Int, val stroke: Int, val track: Int, val fg: Int, val fgVar: Int, val accent: Int, val chip: Int, val showGlow: Boolean, val strokeWidthStrong: Boolean)
 
 object AppColors {
     private val seeds = HashMap<String, Int>()
@@ -42,18 +42,19 @@ object AppColors {
         return when {
             look == Look.OLED -> {
                 val fill = 0xFF000000.toInt(); val accent = hsl(seed, l = 0.64f, maxS = 0.9f)
-                Scheme(fill = fill, glow = 0, stroke = hsl(seed, l = 0.58f, maxS = 0.9f), fg = 0xFFF2F2F2.toInt(), fgVar = hsl(seed, l = 0.80f, maxS = 0.35f),
+                val ring = hsl(seed, l = 0.58f, maxS = 0.9f)
+                Scheme(fill = fill, glow = 0, stroke = ring, track = mix(fill, ring, 0.22f), fg = 0xFFF2F2F2.toInt(), fgVar = hsl(seed, l = 0.80f, maxS = 0.35f),
                     accent = accent, chip = mix(fill, accent, 0.24f), showGlow = false, strokeWidthStrong = true)
             }
             dark -> {
                 val fill = hsl(seed, l = 0.14f, maxS = 0.55f); val accent = hsl(seed, l = 0.70f, maxS = 0.85f)
-                Scheme(fill = fill, glow = hsl(seed, l = 0.42f, maxS = 0.85f), stroke = mix(fill, hsl(seed, l = 0.55f, maxS = 0.8f), 0.55f),
+                Scheme(fill = fill, glow = hsl(seed, l = 0.42f, maxS = 0.85f), stroke = hsl(seed, l = 0.66f, maxS = 0.9f), track = mix(fill, hsl(seed, l = 0.55f, maxS = 0.8f), 0.30f),
                     fg = hsl(seed, l = 0.96f, maxS = 0.3f), fgVar = hsl(seed, l = 0.80f, maxS = 0.45f), accent = accent,
                     chip = mix(fill, accent, 0.26f), showGlow = true, strokeWidthStrong = false)
             }
             else -> {
                 val fill = hsl(seed, l = 0.93f, maxS = 0.6f); val accent = hsl(seed, l = 0.38f, maxS = 0.8f)
-                Scheme(fill = fill, glow = hsl(seed, l = 0.78f, maxS = 0.8f), stroke = mix(fill, hsl(seed, l = 0.45f, maxS = 0.8f), 0.35f),
+                Scheme(fill = fill, glow = hsl(seed, l = 0.78f, maxS = 0.8f), stroke = hsl(seed, l = 0.42f, maxS = 0.85f), track = mix(fill, hsl(seed, l = 0.45f, maxS = 0.8f), 0.22f),
                     fg = hsl(seed, l = 0.12f, maxS = 0.4f), fgVar = hsl(seed, l = 0.32f, maxS = 0.35f), accent = accent,
                     chip = mix(fill, accent, 0.16f), showGlow = true, strokeWidthStrong = false)
             }

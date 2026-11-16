@@ -59,10 +59,13 @@ fun PulseCard(slides: List<Slide>, look: Look, intervalSec: Int, transition: com
                     (slideInVertically(tween(450)) { it / 6 } + fadeIn(tween(450))) togetherWith (slideOutVertically(tween(300)) { -it / 10 } + fadeOut(tween(300)))
                 com.pulse.card.data.Transition.FADE -> fadeIn(tween(500)) togetherWith fadeOut(tween(300))
             }
-        }, label = "slide", modifier = Modifier.clip(RoundedCornerShape(28.dp))) { i ->
+        }, label = "slide", modifier = Modifier.clip(RoundedCornerShape(24.dp))) { i ->
             val sl = slides[i]
             val sc = remember(sl.colorPkg, look, dark) { AppColors.scheme(AppColors.seed(ctx, sl.colorPkg), look, dark) }
-            SlideView(sl, i, slides.size, sc)
+            Box {
+                SlideView(sl, i, slides.size, sc)
+                BorderTimer(Color(sc.track), Color(sc.stroke), intervalSec * 1000, animate)
+            }
         }
     }
 }
@@ -70,12 +73,11 @@ fun PulseCard(slides: List<Slide>, look: Look, intervalSec: Int, transition: com
 @Composable
 private fun SlideView(s: Slide, i: Int, n: Int, sc: Scheme) {
     val ctx = LocalContext.current
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(24.dp)
     val hero = remember(s, sc) { Art.hero(ctx, s, sc, 192).asImageBitmap() }
     val fg = Color(sc.fg); val fgVar = Color(sc.fgVar); val accent = Color(sc.accent)
     Box(Modifier.fillMaxSize().clip(shape).background(Color(sc.fill))
-        .then(if (sc.showGlow) Modifier.background(Brush.linearGradient(listOf(Color(sc.glow).copy(alpha = 0f), Color(sc.glow).copy(alpha = 0.08f), Color(sc.glow).copy(alpha = 0.55f)))) else Modifier)
-        .border(if (sc.strokeWidthStrong) 2.dp else 1.dp, Color(sc.stroke), shape)) {
+        .then(if (sc.showGlow) Modifier.background(Brush.linearGradient(listOf(Color(sc.glow).copy(alpha = 0f), Color(sc.glow).copy(alpha = 0.08f), Color(sc.glow).copy(alpha = 0.55f)))) else Modifier)) {
         Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(s.eyebrow.uppercase(), Modifier.weight(1f), color = accent, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.7.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -102,4 +104,28 @@ private fun SlideView(s: Slide, i: Int, n: Int, sc: Scheme) {
 private fun dots(i: Int, n: Int, on: Color, off: Color): AnnotatedString = buildAnnotatedString {
     if (n <= 1) return@buildAnnotatedString
     repeat(n) { k -> withStyle(SpanStyle(color = if (k == i) on else off)) { append(if (k == i) "━━━" else "━") }; if (k < n - 1) append("  ") }
+}
+
+/** Faint outline plus a bright line that runs once around the border over [durationMs], from top centre, clockwise. */
+@Composable
+private fun BorderTimer(track: Color, line: Color, durationMs: Int, animate: Boolean) {
+    val p = remember { androidx.compose.animation.core.Animatable(if (animate) 0f else 0.6f) }
+    if (animate) LaunchedEffect(Unit) { p.animateTo(1f, tween(durationMs, easing = androidx.compose.animation.core.LinearEasing)) }
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val sw = 2.5.dp.toPx(); val i = sw / 2; val r = 24.dp.toPx() - i
+        val rect = androidx.compose.ui.geometry.Rect(i, i, size.width - i, size.height - i)
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(size.width / 2, rect.top)
+            lineTo(rect.right - r, rect.top); arcTo(androidx.compose.ui.geometry.Rect(rect.right - 2 * r, rect.top, rect.right, rect.top + 2 * r), -90f, 90f, false)
+            lineTo(rect.right, rect.bottom - r); arcTo(androidx.compose.ui.geometry.Rect(rect.right - 2 * r, rect.bottom - 2 * r, rect.right, rect.bottom), 0f, 90f, false)
+            lineTo(rect.left + r, rect.bottom); arcTo(androidx.compose.ui.geometry.Rect(rect.left, rect.bottom - 2 * r, rect.left + 2 * r, rect.bottom), 90f, 90f, false)
+            lineTo(rect.left, rect.top + r); arcTo(androidx.compose.ui.geometry.Rect(rect.left, rect.top, rect.left + 2 * r, rect.top + 2 * r), 180f, 90f, false)
+            close()
+        }
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawPath(path, track, style = stroke)
+        val m = androidx.compose.ui.graphics.PathMeasure().apply { setPath(path, false) }
+        val seg = androidx.compose.ui.graphics.Path(); m.getSegment(0f, m.length * p.value, seg, true)
+        drawPath(seg, line, style = stroke)
+    }
 }

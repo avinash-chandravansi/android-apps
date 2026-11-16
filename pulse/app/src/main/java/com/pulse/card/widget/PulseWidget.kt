@@ -13,6 +13,8 @@ import androidx.core.graphics.ColorUtils
 import androidx.work.*
 import com.pulse.card.App
 import com.pulse.card.R
+import android.content.res.ColorStateList
+import android.os.Build
 import android.view.View
 import com.pulse.card.feed.Ai
 import com.pulse.card.feed.AppColors
@@ -54,27 +56,45 @@ class PulseWidget : AppWidgetProvider() {
             val ids = mgr.getAppWidgetIds(ComponentName(c, PulseWidget::class.java)); if (ids.isEmpty()) return
             Feed.prune()
             val s = (c as App).prefs.now()
-            mgr.updateAppWidget(ids, views(c, s, Slides.build(c, s)))
+            val slides = Slides.build(c, s)
+            // Each widget gets the border timer drawn for its own shape.
+            ids.forEach { id ->
+                val o = mgr.getAppWidgetOptions(id)
+                val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH); val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+                mgr.updateAppWidget(id, views(c, s, slides, if (w > 0 && h > 0) w / h.toFloat() else 2.2f))
+            }
         }
 
-        fun views(c: Context, s: com.pulse.card.data.Settings, slides: List<Slide>): RemoteViews {
+        private val ASPECTS = listOf(1.7f, 2.2f, 2.7f, 3.2f)
+        private fun res(c: Context, type: String, name: String) = c.resources.getIdentifier(name, type, c.packageName)
+
+        fun views(c: Context, s: com.pulse.card.data.Settings, slides: List<Slide>, aspect: Float = 2.2f): RemoteViews {
             val dark = AppColors.dark(c)
+            val a = ASPECTS.minBy { kotlin.math.abs(it - aspect) }.toString().replace(".", "")
+            val sec = com.pulse.card.data.INTERVALS.minBy { kotlin.math.abs(it - s.intervalSec) }
+            val layout = res(c, "layout", "slide_a${a}_s$sec"); val track = res(c, "drawable", "ring_track_a$a")
             val root = RemoteViews(c.packageName, s.transition.layout)
-            root.setInt(R.id.flipper, "setFlipInterval", s.intervalSec * 1000)
+            root.setInt(R.id.flipper, "setFlipInterval", sec * 1000)
             slides.forEachIndexed { i, sl ->
                 val sc = AppColors.scheme(AppColors.seed(c, sl.colorPkg), s.look, dark)
-                root.addView(R.id.flipper, slideView(c, sl, i, slides.size, sc))
+                root.addView(R.id.flipper, slideView(c, sl, i, slides.size, sc, layout, track))
             }
             return root
         }
 
-        private fun slideView(c: Context, s: Slide, i: Int, n: Int, sc: Scheme): RemoteViews {
-            val v = RemoteViews(c.packageName, R.layout.slide)
+        private fun slideView(c: Context, s: Slide, i: Int, n: Int, sc: Scheme, layout: Int, track: Int): RemoteViews {
+            val v = RemoteViews(c.packageName, layout)
             // Card: fill + app-coloured glow + outline (outline is the whole look in OLED mode).
             v.setInt(R.id.bg_fill, "setColorFilter", sc.fill)
             if (sc.showGlow) v.setInt(R.id.bg_glow, "setColorFilter", sc.glow) else v.setViewVisibility(R.id.bg_glow, View.GONE)
-            if (sc.strokeWidthStrong) v.setImageViewResource(R.id.bg_stroke, R.drawable.shape_stroke_strong)
-            v.setInt(R.id.bg_stroke, "setColorFilter", sc.stroke)
+            // Border timer: faint track + bright line in the app's colour that runs around once per slide.
+            v.setImageViewResource(R.id.bg_stroke, track)
+            if (Build.VERSION.SDK_INT >= 31) {
+                v.setInt(R.id.bg_stroke, "setColorFilter", sc.track)
+                v.setColorStateList(R.id.ring, "setIndeterminateTintList", ColorStateList.valueOf(sc.stroke))
+            } else {   // older Android can't tint the running line: show a solid outline instead
+                v.setInt(R.id.bg_stroke, "setColorFilter", sc.stroke); v.setViewVisibility(R.id.ring, View.GONE)
+            }
 
             v.setTextViewText(R.id.app, s.eyebrow.uppercase()); v.setTextColor(R.id.app, sc.accent)
             v.setTextViewText(R.id.time, s.time); v.setTextColor(R.id.time, sc.fgVar)

@@ -24,3 +24,9 @@ conversations are waiting. It is never empty.
 - Gemini API: `generateContent` with the key in the `x-goog-api-key` header, JSON response mode.
   Key is entered in the app and stored on the device only. OTP/PIN-looking text is never sent;
   each message is sent once and cached; falls back to the original text.
+## Border timer
+The card's outline doubles as the timer: a line in the app's colour runs once around the border per
+slide, and the next slide arrives as it closes the loop. It's an animated vector in a ProgressBar, so
+the launcher animates it with no app wake-ups. RemoteViews can't size or swap that drawable at
+runtime, so `tools/gen_rings.py` generates one per card aspect (1.7–3.2) and loop time (3–12 s);
+the widget picks the closest to its real size. Android 11 and older show a solid outline instead.

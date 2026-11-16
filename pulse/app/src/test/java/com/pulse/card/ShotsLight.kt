@@ -32,6 +32,7 @@ class ShotsLight {
             val host = FrameLayout(ctx).apply { setBackgroundColor(0xFFF1F1F4.toInt()); setPadding((16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt()) }
             val v = PulseWidget.views(ctx, s, slides).apply(ctx, host)
             v.findViewById<ViewFlipper>(R.id.flipper).apply { stopFlipping(); displayedChild = idx }
+            staticRings(v)
             host.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (180 * d).toInt()))
             paparazzi.snapshot(host, "light_$idx")
         }

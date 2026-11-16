@@ -1,0 +1,13 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="270dp" android:height="100dp" android:viewportWidth="270.00" android:viewportHeight="100">
+    <path android:name="ring" android:pathData="M135.00,0.90 L254.00,0.90 A15.10,15.10 0 0 1 269.10,16.00 L269.10,84.00 A15.10,15.10 0 0 1 254.00,99.10 L16.00,99.10 A15.10,15.10 0 0 1 0.90,84.00 L0.90,16.00 A15.10,15.10 0 0 1 16.00,0.90 Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" android:trimPathEnd="0" />
+</vector>
+    </aapt:attr>
+    <target android:name="ring">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:valueType="floatType"
+                android:duration="8000" android:interpolator="@android:interpolator/linear" android:repeatCount="infinite" android:repeatMode="restart" />
+        </aapt:attr>
+    </target>
+</animated-vector>
