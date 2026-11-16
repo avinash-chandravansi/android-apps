@@ -1,0 +1,55 @@
+package com.pulse.card.data
+
+import android.content.Context
+import androidx.annotation.ColorRes
+import androidx.annotation.DrawableRes
+import androidx.datastore.preferences.core.*
+import androidx.datastore.preferences.preferencesDataStore
+import com.pulse.card.R
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
+
+/** Card colours, all from the wallpaper palette (Material You) on Android 12+. */
+enum class Tone(val label: String, @DrawableRes val card: Int, @ColorRes val bg: Int, @ColorRes val tile: Int, @ColorRes val fg: Int, @ColorRes val fgVar: Int, @ColorRes val accent: Int) {
+    PRIMARY("Primary", R.drawable.card_primary, R.color.w_primary_bg, R.color.w_primary_tile, R.color.w_primary_fg, R.color.w_primary_fgvar, R.color.w_primary_accent),
+    SECONDARY("Secondary", R.drawable.card_secondary, R.color.w_secondary_bg, R.color.w_secondary_tile, R.color.w_secondary_fg, R.color.w_secondary_fgvar, R.color.w_secondary_accent),
+    TERTIARY("Tertiary", R.drawable.card_tertiary, R.color.w_tertiary_bg, R.color.w_tertiary_tile, R.color.w_tertiary_fg, R.color.w_tertiary_fgvar, R.color.w_tertiary_accent),
+    SURFACE("Neutral", R.drawable.card_surface, R.color.w_surface_bg, R.color.w_surface_tile, R.color.w_surface_fg, R.color.w_surface_fgvar, R.color.w_surface_accent),
+}
+
+data class Settings(
+    val messages: Boolean = true,
+    val alerts: Boolean = true,
+    val media: Boolean = true,
+    val events: Boolean = true,
+    val alarm: Boolean = true,
+    val intervalSec: Int = 5,
+    val tone: Tone = Tone.PRIMARY,
+    val hideText: Boolean = false,
+    val excluded: Set<String> = emptySet(),
+)
+
+private val Context.ds by preferencesDataStore("pulse")
+
+class Prefs(private val ctx: Context) {
+    private object K {
+        val messages = booleanPreferencesKey("messages"); val alerts = booleanPreferencesKey("alerts"); val media = booleanPreferencesKey("media")
+        val events = booleanPreferencesKey("events"); val alarm = booleanPreferencesKey("alarm"); val interval = intPreferencesKey("interval")
+        val tone = stringPreferencesKey("tone"); val hide = booleanPreferencesKey("hide"); val excluded = stringSetPreferencesKey("excluded")
+    }
+    val flow: Flow<Settings> = ctx.ds.data.map { p ->
+        val d = Settings()
+        Settings(p[K.messages] ?: d.messages, p[K.alerts] ?: d.alerts, p[K.media] ?: d.media, p[K.events] ?: d.events, p[K.alarm] ?: d.alarm,
+            p[K.interval] ?: d.intervalSec, runCatching { Tone.valueOf(p[K.tone]!!) }.getOrDefault(d.tone), p[K.hide] ?: d.hideText, p[K.excluded] ?: d.excluded)
+    }
+    fun now(): Settings = runBlocking { flow.first() }
+    suspend fun update(f: (Settings) -> Settings) {
+        val s = f(flow.first())
+        ctx.ds.edit {
+            it[K.messages] = s.messages; it[K.alerts] = s.alerts; it[K.media] = s.media; it[K.events] = s.events; it[K.alarm] = s.alarm
+            it[K.interval] = s.intervalSec; it[K.tone] = s.tone.name; it[K.hide] = s.hideText; it[K.excluded] = s.excluded
+        }
+    }
+}

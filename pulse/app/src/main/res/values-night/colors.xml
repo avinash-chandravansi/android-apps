@@ -1,0 +1,27 @@
+<resources>
+    <color name="w_surface_bg">#141218</color>
+    <color name="w_surface_tile">#2B2930</color>
+    <color name="w_surface_fg">#E6E0E9</color>
+    <color name="w_surface_fgvar">#CAC4D0</color>
+    <color name="w_surface_accent">#D0BCFF</color>
+    <color name="w_primary_bg">#4F378B</color>
+    <color name="w_primary_tile">#381E72</color>
+    <color name="w_primary_fg">#EADDFF</color>
+    <color name="w_primary_fgvar">#D0BCFF</color>
+    <color name="w_primary_accent">#EADDFF</color>
+    <color name="w_secondary_bg">#4A4458</color>
+    <color name="w_secondary_tile">#332D41</color>
+    <color name="w_secondary_fg">#E8DEF8</color>
+    <color name="w_secondary_fgvar">#CCC2DC</color>
+    <color name="w_secondary_accent">#E8DEF8</color>
+    <color name="w_tertiary_bg">#633B48</color>
+    <color name="w_tertiary_tile">#492532</color>
+    <color name="w_tertiary_fg">#FFD8E4</color>
+    <color name="w_tertiary_fgvar">#EFB8C8</color>
+    <color name="w_tertiary_accent">#FFD8E4</color>
+    <color name="w_clear_bg">#00000000</color>
+    <color name="w_clear_tile">#33000000</color>
+    <color name="w_clear_fg">#FFFFFFFF</color>
+    <color name="w_clear_fgvar">#E6FFFFFF</color>
+    <color name="w_clear_accent">#FFFFFFFF</color>
+</resources>

@@ -1,0 +1,111 @@
+package com.pulse.card.feed
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.ContentUris
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
+import com.pulse.card.R
+import com.pulse.card.data.Settings
+import java.text.SimpleDateFormat
+import java.util.*
+
+/** One page of the card. Built once, drawn by both the widget and the in-app preview. */
+data class Slide(
+    val kind: String,
+    val eyebrow: String,          // app name / section
+    val pkg: String?,             // app icon source
+    @DrawableRes val icon: Int,   // fallback / info icon
+    val time: String,
+    val title: String,
+    val text: String,
+    val badge: String?,
+    val avatar: Bitmap?,          // photo / album art; null = draw an icon or initial
+    val round: Boolean = true,    // circle (people) vs rounded square (album art)
+    val intent: PendingIntent? = null,
+    val fallback: Intent? = null,
+)
+
+object Slides {
+    private const val MAX = 8
+
+    fun build(ctx: Context, s: Settings, feed: List<FeedItem> = Feed.items.value, now: Long = System.currentTimeMillis()): List<Slide> {
+        val items = feed.filter { it.pkg !in s.excluded }.filter { when (it.kind) {
+            Kind.MESSAGE, Kind.CALL -> s.messages
+            Kind.MEDIA -> s.media && it.active
+            Kind.EMAIL, Kind.ALERT -> s.alerts && it.active
+        } }.sortedWith(compareByDescending<FeedItem> { it.active }.thenByDescending { it.kind.score + recency(it, now) }.thenByDescending { it.time })
+
+        // Order: newest important thing, then what's playing, then the rest.
+        val main = items.filter { it.kind != Kind.MEDIA }.take(MAX - 4).map { item(ctx, it, s) }
+        val music = items.firstOrNull { it.kind == Kind.MEDIA }?.let { media(ctx, it) }
+        val out = (main.take(1) + listOfNotNull(music) + main.drop(1)).toMutableList()
+
+        if (s.events) nextEvent(ctx, now)?.let { out += it }
+        if (s.alarm) nextAlarm(ctx, now)?.let { out += it }
+        out += greeting(ctx, items.count { it.active && (it.kind == Kind.MESSAGE || it.kind == Kind.CALL) }, now)
+        return out.take(MAX)
+    }
+
+    private fun recency(i: FeedItem, now: Long) = (30 - ((now - i.time) / 600_000L).toInt()).coerceIn(0, 30)   // up to +30 for the last 5h
+    private fun hm(t: Long) = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(t))
+    private fun launch(ctx: Context, pkg: String) = ctx.packageManager.getLaunchIntentForPackage(pkg)
+
+    private fun item(ctx: Context, i: FeedItem, s: Settings) = Slide(
+        kind = i.kind.name.lowercase(), eyebrow = i.app, pkg = i.pkg,
+        icon = when (i.kind) { Kind.CALL -> R.drawable.ic_call; Kind.EMAIL -> R.drawable.ic_mail; Kind.MESSAGE -> R.drawable.ic_chat; else -> R.drawable.ic_bell },
+        time = hm(i.time),
+        title = i.title.ifBlank { i.app },
+        text = if (s.hideText && i.kind == Kind.MESSAGE) "New message" else i.text,
+        badge = when {
+            i.kind == Kind.CALL -> "Missed call"
+            i.count > 1 -> "${i.count} new"
+            !i.active -> "Earlier"
+            i.kind == Kind.MESSAGE -> "New"
+            else -> null
+        },
+        avatar = i.avatar, intent = i.intent, fallback = launch(ctx, i.pkg),
+    )
+
+    private fun media(ctx: Context, i: FeedItem) = Slide("media", i.app, i.pkg, R.drawable.ic_music, "", i.title, i.text.ifBlank { "Now playing" },
+        "Now playing", i.avatar, round = false, intent = i.intent, fallback = launch(ctx, i.pkg))
+
+    private fun nextEvent(ctx: Context, now: Long): Slide? {
+        if (ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return null
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().appendPath("$now").appendPath("${now + 2 * 86_400_000L}").build()
+        return runCatching { ctx.contentResolver.query(uri, arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.EVENT_LOCATION),
+            "${CalendarContract.Instances.END} > ? AND ${CalendarContract.Instances.ALL_DAY} = 0", arrayOf("$now"), "${CalendarContract.Instances.BEGIN} ASC")?.use { c ->
+            if (!c.moveToFirst()) return@use null
+            val begin = c.getLong(1); val loc = c.getString(4).orEmpty()
+            val day = if (SimpleDateFormat("yyyyMMdd", Locale.US).run { format(Date(begin)) == format(Date(now)) }) "Today" else "Tomorrow"
+            val mins = (begin - now) / 60_000
+            Slide("event", "Up next", null, R.drawable.ic_sig_calendar, "", c.getString(0) ?: "Event",
+                "$day at ${hm(begin)}" + if (loc.isNotBlank()) " · $loc" else "",
+                if (mins in 0..59) "In $mins min" else if (begin < now) "Now" else day, null,
+                fallback = Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, c.getLong(3))))
+        } }.getOrNull()
+    }
+
+    private fun nextAlarm(ctx: Context, now: Long): Slide? {
+        val a = ctx.getSystemService(AlarmManager::class.java).nextAlarmClock ?: return null
+        if (a.triggerTime - now > 24 * 3600_000L) return null
+        val h = (a.triggerTime - now) / 3600_000; val m = ((a.triggerTime - now) / 60_000) % 60
+        return Slide("alarm", "Alarm", null, R.drawable.ic_sig_alarm, "", hm(a.triggerTime), "Rings in ${if (h > 0) "${h}h " else ""}${m}m", "Set", null,
+            intent = a.showIntent, fallback = Intent(AlarmClock.ACTION_SHOW_ALARMS))
+    }
+
+    private fun greeting(ctx: Context, waiting: Int, now: Long): Slide {
+        val h = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY)
+        val hello = when (h) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; in 17..21 -> "Good evening"; else -> "Late night" }
+        return Slide("greeting", SimpleDateFormat("EEEE", Locale.getDefault()).format(Date(now)), null,
+            if (h in 6..18) R.drawable.ic_sun else R.drawable.ic_moon, "", hello,
+            if (waiting == 0) "You're all caught up. Nothing needs you right now." else "$waiting conversation${if (waiting == 1) "" else "s"} waiting for you.",
+            if (waiting == 0) "All clear" else "$waiting waiting", null, fallback = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName))
+    }
+}
