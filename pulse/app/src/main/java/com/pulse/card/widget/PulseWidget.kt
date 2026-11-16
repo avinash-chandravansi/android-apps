@@ -13,7 +13,11 @@ import androidx.core.graphics.ColorUtils
 import androidx.work.*
 import com.pulse.card.App
 import com.pulse.card.R
+import android.view.View
+import com.pulse.card.feed.Ai
+import com.pulse.card.feed.AppColors
 import com.pulse.card.feed.Art
+import com.pulse.card.feed.Scheme
 import com.pulse.card.feed.Feed
 import com.pulse.card.feed.Slide
 import com.pulse.card.feed.Slides
@@ -51,34 +55,43 @@ class PulseWidget : AppWidgetProvider() {
             Feed.prune()
             val s = (c as App).prefs.now()
             mgr.updateAppWidget(ids, views(c, s, Slides.build(c, s)))
+            // Ask Nemotron for the slides that don't have a rewrite yet; redraw as each arrives.
+            if (s.aiReady) Ai.prefetch(Slides.candidates(s).take(8), s) { request(c) }
         }
 
         fun views(c: Context, s: com.pulse.card.data.Settings, slides: List<Slide>): RemoteViews {
-            val t = s.tone
-            val fg = c.getColor(t.fg); val fgVar = c.getColor(t.fgVar); val accent = c.getColor(t.accent)
-            val off = ColorUtils.setAlphaComponent(fgVar, 90)
-
+            val dark = AppColors.dark(c)
             val root = RemoteViews(c.packageName, R.layout.widget_pulse)
-            root.setInt(R.id.root, "setBackgroundResource", t.card)
             root.setInt(R.id.flipper, "setFlipInterval", s.intervalSec * 1000)
-            root.removeAllViews(R.id.flipper)
-            slides.forEachIndexed { i, sl -> root.addView(R.id.flipper, slideView(c, sl, i, slides.size, t, fg, fgVar, accent, off)) }
+            slides.forEachIndexed { i, sl ->
+                val sc = AppColors.scheme(AppColors.seed(c, sl.colorPkg), s.look, dark)
+                root.addView(R.id.flipper, slideView(c, sl, i, slides.size, sc))
+            }
             return root
         }
 
-        private fun slideView(c: Context, s: Slide, i: Int, n: Int, t: com.pulse.card.data.Tone, fg: Int, fgVar: Int, accent: Int, off: Int): RemoteViews {
+        private fun slideView(c: Context, s: Slide, i: Int, n: Int, sc: Scheme): RemoteViews {
             val v = RemoteViews(c.packageName, R.layout.slide)
-            val appIcon = Art.appIcon(c, s.pkg, 48)
+            // Card: fill + app-coloured glow + outline (outline is the whole look in OLED mode).
+            v.setInt(R.id.bg_fill, "setColorFilter", sc.fill)
+            if (sc.showGlow) v.setInt(R.id.bg_glow, "setColorFilter", sc.glow) else v.setViewVisibility(R.id.bg_glow, View.GONE)
+            if (sc.strokeWidthStrong) v.setImageViewResource(R.id.bg_stroke, R.drawable.shape_stroke_strong)
+            v.setInt(R.id.bg_stroke, "setColorFilter", sc.stroke)
+
+            val appIcon = Art.appIcon(c, s.pkg, 54)
             if (appIcon != null) v.setImageViewBitmap(R.id.app_icon, appIcon)
-            else { v.setImageViewResource(R.id.app_icon, s.icon); v.setInt(R.id.app_icon, "setColorFilter", accent) }
-            v.setTextViewText(R.id.app, s.eyebrow.uppercase()); v.setTextColor(R.id.app, fgVar)
-            v.setTextViewText(R.id.time, s.time); v.setTextColor(R.id.time, fgVar)
-            v.setImageViewBitmap(R.id.avatar, Art.hero(c, s, t, 192))
-            v.setTextViewText(R.id.title, s.title); v.setTextColor(R.id.title, fg)
-            v.setTextViewText(R.id.text, s.text); v.setTextColor(R.id.text, fgVar)
-            v.setTextViewText(R.id.dots, Art.dots(i, n, accent, off))
-            if (s.badge != null) { v.setTextViewText(R.id.badge, s.badge); v.setTextColor(R.id.badge, fg) }
-            else v.setViewVisibility(R.id.badge, android.view.View.GONE)
+            else { v.setImageViewResource(R.id.app_icon, s.icon); v.setInt(R.id.app_icon, "setColorFilter", sc.accent) }
+            v.setTextViewText(R.id.app, s.eyebrow.uppercase()); v.setTextColor(R.id.app, sc.accent)
+            v.setTextViewText(R.id.time, s.time); v.setTextColor(R.id.time, sc.fgVar)
+            if (s.ai) { v.setViewVisibility(R.id.spark, View.VISIBLE); v.setInt(R.id.spark, "setColorFilter", sc.accent) }
+            v.setImageViewBitmap(R.id.avatar, Art.hero(c, s, sc, 192))
+            v.setTextViewText(R.id.title, s.title); v.setTextColor(R.id.title, sc.fg)
+            v.setTextViewText(R.id.text, s.text); v.setTextColor(R.id.text, sc.fgVar)
+            v.setTextViewText(R.id.dots, Art.dots(i, n, sc.accent, ColorUtils.setAlphaComponent(sc.fgVar, 80)))
+            if (s.badge != null) { v.setTextViewText(R.id.badge, s.badge); v.setTextColor(R.id.badge, sc.fg); v.setInt(R.id.badge_bg, "setColorFilter", sc.chip) }
+            else v.setViewVisibility(R.id.badge_box, View.GONE)
+
+            // Tap: the notification's own intent (opens the exact chat / order / song), else the app.
             val pi = s.intent ?: (s.fallback ?: c.packageManager.getLaunchIntentForPackage(c.packageName))?.let {
                 PendingIntent.getActivity(c, (s.kind + s.title).hashCode(), it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             }

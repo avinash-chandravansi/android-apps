@@ -7,7 +7,9 @@ import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.NightMode
 import com.pulse.card.data.Settings
-import com.pulse.card.data.Tone
+import com.pulse.card.data.Look
+import com.pulse.card.feed.Ai
+import com.pulse.card.feed.AppColors
 import com.pulse.card.feed.FeedItem
 import com.pulse.card.feed.Kind
 import com.pulse.card.feed.Slides
@@ -36,19 +38,27 @@ class Shots {
         FeedItem("5", "com.google.android.gm", "Gmail", Kind.EMAIL, "Your order has shipped", "Amazon: Sony WH-1000XM5 will arrive tomorrow by 9 PM", now - 5_000_000),
     ) }
 
-    private fun card(tone: Tone, index: Int) {
+    private fun card(look: Look, index: Int, ai: Boolean = false) {
         val ctx = paparazzi.context
-        val s = Settings(tone = tone, events = false, alarm = false)
+        mapOf("com.whatsapp" to 0xFF25D366, "com.slack" to 0xFF4A154B, "com.spotify.music" to 0xFF1DB954,
+            "com.google.android.dialer" to 0xFF1A73E8, "com.google.android.gm" to 0xFFEA4335).forEach { (p, c) -> AppColors.prime(p, c.toInt()) }
+        val s = Settings(look = look, events = false, alarm = false, ai = ai, aiKey = if (ai) "x" else "")
+        if (ai) {
+            Ai.prime(feed[0], s, Ai.Result("Dinner tonight at 8:30 by the lake, still on?", "Reply to Priya"))
+            Ai.prime(feed[2], s, Ai.Result("Rahul shipped new onboarding screens and wants your review before standup.", "Review"))
+            Ai.prime(feed[4], s, Ai.Result("Sony WH-1000XM5 arrives tomorrow by 9 PM.", "Track order"))
+        }
         val slides = Slides.build(ctx, s, feed, now)
         val rv = PulseWidget.views(ctx, s, slides)
         val d = ctx.resources.displayMetrics.density
-        val host = FrameLayout(ctx).apply { setBackgroundColor(0xFF15161A.toInt()); setPadding((16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt()) }
+        val host = FrameLayout(ctx).apply { setBackgroundColor(if (look == Look.OLED) 0xFF000000.toInt() else 0xFF15161A.toInt()); setPadding((16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt()) }
         val v = rv.apply(ctx, host)
         (v.findViewById<ViewFlipper>(R.id.flipper)).apply { stopFlipping(); displayedChild = index }
         host.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (180 * d).toInt()))
-        paparazzi.snapshot(host, "${tone.name.lowercase()}_$index")
+        paparazzi.snapshot(host, "${look.name.lowercase()}_${if (ai) "ai_" else ""}$index")
     }
 
-    @Test fun slides() { (0 until 6).forEach { card(Tone.PRIMARY, it) } }
-    @Test fun tones() { Tone.entries.forEach { card(it, 0) } }
+    @Test fun color() { (0 until 6).forEach { card(Look.COLOR, it) } }
+    @Test fun oled() { (0 until 6).forEach { card(Look.OLED, it) } }
+    @Test fun ai() { listOf(0, 2, 4).forEach { card(Look.COLOR, it, ai = true) } }
 }

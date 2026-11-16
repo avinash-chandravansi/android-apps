@@ -7,7 +7,6 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
-import com.pulse.card.data.Tone
 
 /** Bitmaps for slides: same pixels in the widget and the app preview. */
 object Art {
@@ -50,8 +49,8 @@ object Art {
     }
 
     /** The big picture on a slide. */
-    fun hero(ctx: Context, s: Slide, t: Tone, size: Int): Bitmap {
-        val accent = ctx.getColor(t.accent); val bg = ctx.getColor(t.bg)
+    fun hero(ctx: Context, s: Slide, sc: Scheme, size: Int): Bitmap {
+        val accent = sc.accent; val bg = sc.fill
         return when {
             s.avatar != null -> if (s.round) circle(s.avatar, size) else rounded(s.avatar, size)
             s.kind == "message" || s.kind == "call" -> initial(s.title, accent, bg, size)

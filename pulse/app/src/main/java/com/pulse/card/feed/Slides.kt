@@ -30,20 +30,18 @@ data class Slide(
     val round: Boolean = true,    // circle (people) vs rounded square (album art)
     val intent: PendingIntent? = null,
     val fallback: Intent? = null,
+    val colorPkg: String? = pkg,  // whose icon colour paints this slide (null = wallpaper)
+    val ai: Boolean = false,      // text rewritten by Nemotron
 )
 
 object Slides {
-    private const val MAX = 8
+    private const val MAX = 10
 
     fun build(ctx: Context, s: Settings, feed: List<FeedItem> = Feed.items.value, now: Long = System.currentTimeMillis()): List<Slide> {
-        val items = feed.filter { it.pkg !in s.excluded }.filter { when (it.kind) {
-            Kind.MESSAGE, Kind.CALL -> s.messages
-            Kind.MEDIA -> s.media && it.active
-            Kind.EMAIL, Kind.ALERT -> s.alerts && it.active
-        } }.sortedWith(compareByDescending<FeedItem> { it.active }.thenByDescending { it.kind.score + recency(it, now) }.thenByDescending { it.time })
+        val items = candidates(s, feed, now)
 
         // Order: newest important thing, then what's playing, then the rest.
-        val main = items.filter { it.kind != Kind.MEDIA }.take(MAX - 4).map { item(ctx, it, s) }
+        val main = items.filter { it.kind != Kind.MEDIA }.take(if (s.show == com.pulse.card.data.Show.ALL) MAX - 2 else MAX - 4).map { item(ctx, it, s) }
         val music = items.firstOrNull { it.kind == Kind.MEDIA }?.let { media(ctx, it) }
         val out = (main.take(1) + listOfNotNull(music) + main.drop(1)).toMutableList()
 
@@ -53,25 +51,33 @@ object Slides {
         return out.take(MAX)
     }
 
+    /** Feed items that may become slides, best first. */
+    fun candidates(s: Settings, feed: List<FeedItem> = Feed.items.value, now: Long = System.currentTimeMillis()) =
+        feed.filter { it.pkg !in s.excluded }.filter { when (it.kind) {
+            Kind.MESSAGE, Kind.CALL -> s.messages
+            Kind.MEDIA -> s.media && it.active
+            Kind.EMAIL, Kind.ALERT -> s.alerts && it.active && (s.show == com.pulse.card.data.Show.ALL || it.important)
+        } }.sortedWith(compareByDescending<FeedItem> { it.active }.thenByDescending { it.kind.score + recency(it, now) }.thenByDescending { it.time })
+
     private fun recency(i: FeedItem, now: Long) = (30 - ((now - i.time) / 600_000L).toInt()).coerceIn(0, 30)   // up to +30 for the last 5h
     private fun hm(t: Long) = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(t))
     private fun launch(ctx: Context, pkg: String) = ctx.packageManager.getLaunchIntentForPackage(pkg)
 
-    private fun item(ctx: Context, i: FeedItem, s: Settings) = Slide(
-        kind = i.kind.name.lowercase(), eyebrow = i.app, pkg = i.pkg,
+    private fun item(ctx: Context, i: FeedItem, s: Settings) = Ai.cached(i, s).let { ai -> Slide(
+        kind = i.kind.name.lowercase(), eyebrow = i.app + if (i.count > 1 && i.kind == Kind.MESSAGE) " · ${i.count} new" else "", pkg = i.pkg,
         icon = when (i.kind) { Kind.CALL -> R.drawable.ic_call; Kind.EMAIL -> R.drawable.ic_mail; Kind.MESSAGE -> R.drawable.ic_chat; else -> R.drawable.ic_bell },
         time = hm(i.time),
         title = i.title.ifBlank { i.app },
-        text = if (s.hideText && i.kind == Kind.MESSAGE) "New message" else i.text,
-        badge = when {
-            i.kind == Kind.CALL -> "Missed call"
-            i.count > 1 -> "${i.count} new"
+        text = if (s.hideText && i.kind == Kind.MESSAGE) "New message" else ai?.line ?: i.text,
+        badge = ai?.action ?: when {
+            i.kind == Kind.CALL -> "Call back"
             !i.active -> "Earlier"
-            i.kind == Kind.MESSAGE -> "New"
+            i.kind == Kind.MESSAGE -> "Reply"
+            i.kind == Kind.EMAIL -> "Open"
             else -> null
         },
-        avatar = i.avatar, intent = i.intent, fallback = launch(ctx, i.pkg),
-    )
+        avatar = i.avatar, intent = i.intent, fallback = launch(ctx, i.pkg), ai = ai != null,
+    ) }
 
     private fun media(ctx: Context, i: FeedItem) = Slide("media", i.app, i.pkg, R.drawable.ic_music, "", i.title, i.text.ifBlank { "Now playing" },
         "Now playing", i.avatar, round = false, intent = i.intent, fallback = launch(ctx, i.pkg))
@@ -88,7 +94,8 @@ object Slides {
             Slide("event", "Up next", null, R.drawable.ic_sig_calendar, "", c.getString(0) ?: "Event",
                 "$day at ${hm(begin)}" + if (loc.isNotBlank()) " · $loc" else "",
                 if (mins in 0..59) "In $mins min" else if (begin < now) "Now" else day, null,
-                fallback = Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, c.getLong(3))))
+                fallback = Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, c.getLong(3))).let { it },
+                colorPkg = ctx.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, c.getLong(3))), 0)?.activityInfo?.packageName)
         } }.getOrNull()
     }
 
@@ -97,7 +104,7 @@ object Slides {
         if (a.triggerTime - now > 24 * 3600_000L) return null
         val h = (a.triggerTime - now) / 3600_000; val m = ((a.triggerTime - now) / 60_000) % 60
         return Slide("alarm", "Alarm", null, R.drawable.ic_sig_alarm, "", hm(a.triggerTime), "Rings in ${if (h > 0) "${h}h " else ""}${m}m", "Set", null,
-            intent = a.showIntent, fallback = Intent(AlarmClock.ACTION_SHOW_ALARMS))
+            intent = a.showIntent, fallback = Intent(AlarmClock.ACTION_SHOW_ALARMS), colorPkg = a.showIntent?.creatorPackage)
     }
 
     private fun greeting(ctx: Context, waiting: Int, now: Long): Slide {

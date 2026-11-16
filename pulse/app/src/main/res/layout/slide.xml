@@ -1,28 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/slide"
-    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
-    android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="14dp" android:paddingBottom="12dp">
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/slide"
+    android:layout_width="match_parent" android:layout_height="match_parent">
 
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-        <ImageView android:id="@+id/app_icon" android:layout_width="16dp" android:layout_height="16dp" android:importantForAccessibility="no" />
-        <TextView android:id="@+id/app" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="8dp"
-            android:textSize="12sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0.06" android:maxLines="1" android:ellipsize="end" />
-        <TextView android:id="@+id/time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:maxLines="1" />
-    </LinearLayout>
+    <!-- Card layers, each tinted at runtime with the app's colour. -->
+    <ImageView android:id="@+id/bg_fill" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/shape_fill" android:importantForAccessibility="no" />
+    <ImageView android:id="@+id/bg_glow" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/shape_glow" android:importantForAccessibility="no" />
+    <ImageView android:id="@+id/bg_stroke" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/shape_stroke" android:importantForAccessibility="no" />
 
-    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
-        <ImageView android:id="@+id/avatar" android:layout_width="64dp" android:layout_height="64dp" android:layout_marginEnd="14dp" android:importantForAccessibility="no" />
-        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
-            <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:textSize="21sp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
-            <TextView android:id="@+id/text" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
-                android:textSize="15sp" android:maxLines="3" android:ellipsize="end" android:lineSpacingMultiplier="1.1" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+        android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="14dp" android:paddingBottom="12dp">
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <ImageView android:id="@+id/app_icon" android:layout_width="18dp" android:layout_height="18dp" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/app" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="8dp"
+                android:textSize="12sp" android:fontFamily="sans-serif-medium" android:letterSpacing="0.06" android:maxLines="1" android:ellipsize="end" />
+            <ImageView android:id="@+id/spark" android:layout_width="12dp" android:layout_height="12dp" android:layout_marginEnd="6dp" android:src="@drawable/ic_spark" android:visibility="gone" android:contentDescription="AI summary" />
+            <TextView android:id="@+id/time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:maxLines="1" />
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+            <ImageView android:id="@+id/avatar" android:layout_width="64dp" android:layout_height="64dp" android:layout_marginEnd="14dp" android:importantForAccessibility="no" />
+            <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textSize="21sp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+                <TextView android:id="@+id/text" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                    android:textSize="15sp" android:maxLines="3" android:ellipsize="end" android:lineSpacingMultiplier="1.1" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView android:id="@+id/dots" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textSize="10sp" android:letterSpacing="0.1" android:maxLines="1" />
+            <RelativeLayout android:id="@+id/badge_box" android:layout_width="wrap_content" android:layout_height="wrap_content">
+                <ImageView android:id="@+id/badge_bg" android:layout_width="0dp" android:layout_height="0dp" android:scaleType="fitXY" android:src="@drawable/shape_chip"
+                    android:layout_alignStart="@+id/badge" android:layout_alignEnd="@+id/badge" android:layout_alignTop="@+id/badge" android:layout_alignBottom="@+id/badge" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/badge" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="4dp" android:paddingBottom="4dp" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:maxLines="1" />
+            </RelativeLayout>
         </LinearLayout>
     </LinearLayout>
-
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-        <TextView android:id="@+id/dots" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textSize="10sp" android:letterSpacing="0.1" android:maxLines="1" />
-        <TextView android:id="@+id/badge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/pill"
-            android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:textSize="12sp" android:fontFamily="sans-serif-medium" android:maxLines="1" />
-    </LinearLayout>
-</LinearLayout>
+</FrameLayout>

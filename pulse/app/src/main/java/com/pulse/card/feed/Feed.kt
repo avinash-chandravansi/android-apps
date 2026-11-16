@@ -27,6 +27,8 @@ data class FeedItem(
     val avatar: Bitmap? = null,
     val intent: PendingIntent? = null,
     val active: Boolean = true,
+    /** Ranked important by Android (default+ importance, or a person/conversation). */
+    val important: Boolean = true,
 )
 
 /** In-memory feed of what matters, fed by the notification listener. */
@@ -39,7 +41,7 @@ object Feed {
 
     /** Dismissed messages stay a while as "recent"; everything else leaves immediately. */
     fun dismissed(key: String) = items.update { l ->
-        l.mapNotNull { if (it.key != key) it else if (it.kind == Kind.MESSAGE || it.kind == Kind.CALL) it.copy(active = false, intent = null) else null }
+        l.mapNotNull { if (it.key != key) it else if (it.kind == Kind.MESSAGE || it.kind == Kind.CALL) it.copy(active = false) else null }
     }
 
     fun prune() = items.update { l -> l.filter { it.active || System.currentTimeMillis() - it.time < KEEP_DISMISSED_MS } }
@@ -86,11 +88,11 @@ object Feed {
             n.category == Notification.CATEGORY_MISSED_CALL || text.contains("missed call", true) || title.contains("missed call", true) -> Kind.CALL
             msgs.isNotEmpty() || conversation || n.category == Notification.CATEGORY_MESSAGE -> Kind.MESSAGE
             n.category == Notification.CATEGORY_EMAIL -> Kind.EMAIL
-            importance >= NotificationManager.IMPORTANCE_DEFAULT -> Kind.ALERT
-            else -> return null   // silent / low: not worth a slide
+            else -> Kind.ALERT
         }
+        val important = kind != Kind.ALERT || importance >= NotificationManager.IMPORTANCE_DEFAULT
         if (kind == Kind.MEDIA && title.isBlank()) return null
-        return FeedItem(sbn.key, sbn.packageName, app, kind, title.trim(), text.trim().replace(Regex("\\s+"), " "), sbn.postTime, count, avatar, n.contentIntent, true)
+        return FeedItem(sbn.key, sbn.packageName, app, kind, title.trim(), text.trim().replace(Regex("\\s+"), " "), sbn.postTime, count, avatar, n.contentIntent, true, important)
     }
 
     private val labels = HashMap<String, String>()
