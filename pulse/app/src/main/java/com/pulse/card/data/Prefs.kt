@@ -20,6 +20,9 @@ enum class Tone(val label: String, @DrawableRes val card: Int, @ColorRes val bg:
 }
 
 enum class Show(val label: String) { IMPORTANT("Important only"), ALL("Everything") }
+enum class Transition(val label: String, val layout: Int) {
+    ACROSS("Across", R.layout.widget_pulse_across), RISE("Rise", R.layout.widget_pulse_rise), FADE("Fade", R.layout.widget_pulse_fade)
+}
 enum class Look(val label: String) { COLOR("App colours"), OLED("OLED outline") }
 enum class AiEngine(val label: String) { OFF("Off"), LOCAL("On-device"), CLOUD("Gemini API") }
 enum class AiStyle(val label: String, val prompt: String) {
@@ -52,6 +55,7 @@ data class Settings(
     val localModelPath: String = "",
     val localModelName: String = "",
     val chargingOnly: Boolean = false,
+    val transition: Transition = Transition.ACROSS,
 ) {
     val aiReady get() = when (engine) { AiEngine.OFF -> false; AiEngine.CLOUD -> aiKey.isNotBlank(); AiEngine.LOCAL -> localModelPath.isNotBlank() && java.io.File(localModelPath).exists() }
     /** Which model the cached summaries belong to. */
@@ -66,7 +70,7 @@ class Prefs(private val ctx: Context) {
         val events = booleanPreferencesKey("events"); val alarm = booleanPreferencesKey("alarm"); val interval = intPreferencesKey("interval")
         val tone = stringPreferencesKey("tone"); val hide = booleanPreferencesKey("hide"); val excluded = stringSetPreferencesKey("excluded")
         val show = stringPreferencesKey("show"); val look = stringPreferencesKey("look"); val ai = booleanPreferencesKey("ai"); val engine = stringPreferencesKey("engine")
-        val localPath = stringPreferencesKey("localPath"); val localName = stringPreferencesKey("localName"); val charging = booleanPreferencesKey("chargingOnly")
+        val localPath = stringPreferencesKey("localPath"); val localName = stringPreferencesKey("localName"); val charging = booleanPreferencesKey("chargingOnly"); val transition = stringPreferencesKey("transition")
         val aiKey = stringPreferencesKey("aiKey"); val aiModel = stringPreferencesKey("aiModel"); val aiStyle = stringPreferencesKey("aiStyle")
     }
     val flow: Flow<Settings> = ctx.ds.data.map { p ->
@@ -77,7 +81,8 @@ class Prefs(private val ctx: Context) {
             runCatching { AiEngine.valueOf(p[K.engine]!!) }.getOrElse { if (p[K.ai] == true) AiEngine.CLOUD else d.engine },
             (p[K.aiKey] ?: d.aiKey).takeUnless { it.startsWith("nvapi-") } ?: "",
             (p[K.aiModel] ?: d.aiModel).takeUnless { it.startsWith("nvidia/") } ?: d.aiModel, runCatching { AiStyle.valueOf(p[K.aiStyle]!!) }.getOrDefault(d.aiStyle),
-            p[K.localPath] ?: d.localModelPath, p[K.localName] ?: d.localModelName, p[K.charging] ?: d.chargingOnly)
+            p[K.localPath] ?: d.localModelPath, p[K.localName] ?: d.localModelName, p[K.charging] ?: d.chargingOnly,
+            runCatching { Transition.valueOf(p[K.transition]!!) }.getOrDefault(d.transition))
     }
     fun now(): Settings = runBlocking { flow.first() }
     suspend fun update(f: (Settings) -> Settings) {
@@ -85,7 +90,7 @@ class Prefs(private val ctx: Context) {
         ctx.ds.edit {
             it[K.messages] = s.messages; it[K.alerts] = s.alerts; it[K.media] = s.media; it[K.events] = s.events; it[K.alarm] = s.alarm
             it[K.interval] = s.intervalSec; it[K.tone] = s.tone.name; it[K.hide] = s.hideText; it[K.excluded] = s.excluded
-            it[K.show] = s.show.name; it[K.look] = s.look.name; it[K.engine] = s.engine.name; it[K.localPath] = s.localModelPath; it[K.localName] = s.localModelName; it[K.charging] = s.chargingOnly; it[K.aiKey] = s.aiKey.trim(); it[K.aiModel] = s.aiModel.trim(); it[K.aiStyle] = s.aiStyle.name
+            it[K.show] = s.show.name; it[K.look] = s.look.name; it[K.engine] = s.engine.name; it[K.localPath] = s.localModelPath; it[K.localName] = s.localModelName; it[K.charging] = s.chargingOnly; it[K.transition] = s.transition.name; it[K.aiKey] = s.aiKey.trim(); it[K.aiModel] = s.aiModel.trim(); it[K.aiStyle] = s.aiStyle.name
         }
     }
 }

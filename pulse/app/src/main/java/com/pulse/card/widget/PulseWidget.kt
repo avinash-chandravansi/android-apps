@@ -59,7 +59,7 @@ class PulseWidget : AppWidgetProvider() {
 
         fun views(c: Context, s: com.pulse.card.data.Settings, slides: List<Slide>): RemoteViews {
             val dark = AppColors.dark(c)
-            val root = RemoteViews(c.packageName, R.layout.widget_pulse)
+            val root = RemoteViews(c.packageName, s.transition.layout)
             root.setInt(R.id.flipper, "setFlipInterval", s.intervalSec * 1000)
             slides.forEachIndexed { i, sl ->
                 val sc = AppColors.scheme(AppColors.seed(c, sl.colorPkg), s.look, dark)

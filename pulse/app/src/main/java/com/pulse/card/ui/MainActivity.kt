@@ -159,7 +159,7 @@ fun Home(vm: Vm = viewModel()) {
     Scaffold(Modifier.nestedScroll(scroll.nestedScrollConnection), topBar = { LargeTopAppBar({ Text("Pulse") }, scrollBehavior = scroll) }, snackbarHost = { SnackbarHost(snack) }) { pad ->
         LazyColumn(contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
-                PulseCard(slides, s.look, s.intervalSec)
+                PulseCard(slides, s.look, s.intervalSec, s.transition)
                 Text("Live preview · tap a slide on your home screen to open it and clear it from the card", Modifier.padding(top = 8.dp, start = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!access) item {
@@ -203,7 +203,12 @@ fun Home(vm: Vm = viewModel()) {
 
             item { AiGroup(s, vm) }
 
-            item { Group("Change every") {
+            item { Group("Motion") {
+                Text("Transition", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 6.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    Transition.entries.forEachIndexed { i, t -> SegmentedButton(s.transition == t, { vm.update { it.copy(transition = t) } }, SegmentedButtonDefaults.itemShape(i, Transition.entries.size)) { Text(t.label) } }
+                }
+                Text("Change every", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     val opts = listOf(3, 5, 8, 12)
                     opts.forEachIndexed { i, sec -> SegmentedButton(s.intervalSec == sec, { vm.update { it.copy(intervalSec = sec) } }, SegmentedButtonDefaults.itemShape(i, opts.size)) { Text("${sec}s") } }
