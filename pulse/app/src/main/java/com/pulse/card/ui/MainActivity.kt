@@ -204,7 +204,7 @@ fun Home(vm: Vm = viewModel()) {
             item { AiGroup(s, vm) }
 
             item { Group("Motion") {
-                Text("Transition", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 6.dp))
+                Text("Slide change", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 6.dp))
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     Transition.entries.forEachIndexed { i, t -> SegmentedButton(s.transition == t, { vm.update { it.copy(transition = t) } }, SegmentedButtonDefaults.itemShape(i, Transition.entries.size)) { Text(t.label) } }
                 }

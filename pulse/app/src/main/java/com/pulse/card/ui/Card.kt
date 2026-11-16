@@ -43,18 +43,15 @@ import kotlinx.coroutines.delay
 
 /** Compose twin of the widget: same slides, same per-app colours, same cycling. */
 @Composable
-fun PulseCard(slides: List<Slide>, look: Look, intervalSec: Int, transition: com.pulse.card.data.Transition = com.pulse.card.data.Transition.ACROSS, modifier: Modifier = Modifier, height: Dp = 180.dp, startAt: Int = 0, animate: Boolean = true, dark: Boolean = isSystemInDarkTheme()) {
+fun PulseCard(slides: List<Slide>, look: Look, intervalSec: Int, transition: com.pulse.card.data.Transition = com.pulse.card.data.Transition.NONE, modifier: Modifier = Modifier, height: Dp = 180.dp, startAt: Int = 0, animate: Boolean = true, dark: Boolean = isSystemInDarkTheme()) {
     var index by remember(slides.size) { mutableIntStateOf(startAt.coerceAtMost((slides.size - 1).coerceAtLeast(0))) }
     if (animate) LaunchedEffect(slides.size, intervalSec) { while (slides.size > 1) { delay(intervalSec * 1000L); index = (index + 1) % slides.size } }
     val ctx = LocalContext.current
     Box(modifier.fillMaxWidth().height(height)) {
         if (slides.isEmpty()) return@Box
         AnimatedContent(index.coerceIn(0, slides.lastIndex), transitionSpec = {
-            val ease = androidx.compose.animation.core.CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)   // decelerate_cubic
             when (transition) {
-                com.pulse.card.data.Transition.ACROSS ->
-                    (androidx.compose.animation.slideInHorizontally(tween(520, easing = ease)) { it } + fadeIn(tween(520), 0.4f)) togetherWith
-                        (androidx.compose.animation.slideOutHorizontally(tween(520, easing = ease)) { -it } + fadeOut(tween(520), 0.4f))
+                com.pulse.card.data.Transition.NONE -> androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
                 com.pulse.card.data.Transition.RISE ->
                     (slideInVertically(tween(450)) { it / 6 } + fadeIn(tween(450))) togetherWith (slideOutVertically(tween(300)) { -it / 10 } + fadeOut(tween(300)))
                 com.pulse.card.data.Transition.FADE -> fadeIn(tween(500)) togetherWith fadeOut(tween(300))

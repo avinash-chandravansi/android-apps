@@ -21,7 +21,7 @@ enum class Tone(val label: String, @DrawableRes val card: Int, @ColorRes val bg:
 
 enum class Show(val label: String) { IMPORTANT("Important only"), ALL("Everything") }
 enum class Transition(val label: String, val layout: Int) {
-    ACROSS("Across", R.layout.widget_pulse_across), RISE("Rise", R.layout.widget_pulse_rise), FADE("Fade", R.layout.widget_pulse_fade)
+    NONE("None", R.layout.widget_pulse_none), FADE("Fade", R.layout.widget_pulse_fade), RISE("Rise", R.layout.widget_pulse_rise)
 }
 enum class Look(val label: String) { COLOR("App colours"), OLED("OLED outline") }
 enum class AiEngine(val label: String) { OFF("Off"), LOCAL("On-device"), CLOUD("Gemini API") }
@@ -58,7 +58,7 @@ data class Settings(
     val localModelPath: String = "",
     val localModelName: String = "",
     val chargingOnly: Boolean = false,
-    val transition: Transition = Transition.ACROSS,
+    val transition: Transition = Transition.NONE,
 ) {
     val aiReady get() = when (engine) { AiEngine.OFF -> false; AiEngine.CLOUD -> aiKey.isNotBlank(); AiEngine.LOCAL -> localModelPath.isNotBlank() && java.io.File(localModelPath).exists() }
     /** Which model the cached summaries belong to. */
