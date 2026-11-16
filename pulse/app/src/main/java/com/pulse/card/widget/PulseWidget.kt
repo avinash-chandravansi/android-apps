@@ -78,9 +78,6 @@ class PulseWidget : AppWidgetProvider() {
             if (sc.strokeWidthStrong) v.setImageViewResource(R.id.bg_stroke, R.drawable.shape_stroke_strong)
             v.setInt(R.id.bg_stroke, "setColorFilter", sc.stroke)
 
-            val appIcon = Art.appIcon(c, s.pkg, 54)
-            if (appIcon != null) v.setImageViewBitmap(R.id.app_icon, appIcon)
-            else { v.setImageViewResource(R.id.app_icon, s.icon); v.setInt(R.id.app_icon, "setColorFilter", sc.accent) }
             v.setTextViewText(R.id.app, s.eyebrow.uppercase()); v.setTextColor(R.id.app, sc.accent)
             v.setTextViewText(R.id.time, s.time); v.setTextColor(R.id.time, sc.fgVar)
             if (s.ai) { v.setViewVisibility(R.id.spark, View.VISIBLE); v.setInt(R.id.spark, "setColorFilter", sc.accent) }

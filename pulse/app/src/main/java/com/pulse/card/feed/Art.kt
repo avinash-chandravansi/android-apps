@@ -44,17 +44,33 @@ object Art {
         return out
     }
 
+    /** For screenshots/tests, where no apps are installed. */
+    var testIcons: Map<String, Int> = emptyMap()
+
     fun appIcon(ctx: Context, pkg: String?, size: Int): Bitmap? = pkg?.let {
+        testIcons[it]?.let { col -> return iconDisc(ctx, com.pulse.card.R.drawable.ic_chat, col, 0xFFFFFFFF.toInt(), size) }
         runCatching { ctx.packageManager.getApplicationIcon(it).toBitmap(size, size) }.getOrNull()
     }
 
-    /** The big picture on a slide. */
+    /** The one picture on a slide. People/album art get the app's icon as a corner badge. */
     fun hero(ctx: Context, s: Slide, sc: Scheme, size: Int): Bitmap {
+        val base = heroBase(ctx, s, sc, size)
+        if (!s.heroIsPerson) return base
+        val icon = appIcon(ctx, s.pkg, (size * 0.36f).toInt()) ?: return base
+        val out = base.copy(Bitmap.Config.ARGB_8888, true); val c = Canvas(out)
+        val r = size * 0.2f; val cx = size - r; val cy = size - r
+        c.drawCircle(cx, cy, r + size * 0.035f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = sc.fill })   // ring cut-out in card colour
+        c.drawBitmap(circle(icon, (r * 2).toInt()), cx - r, cy - r, Paint(Paint.ANTI_ALIAS_FLAG))
+        return out
+    }
+
+    private fun heroBase(ctx: Context, s: Slide, sc: Scheme, size: Int): Bitmap {
         val accent = sc.accent; val bg = sc.fill
         return when {
             s.avatar != null -> if (s.round) circle(s.avatar, size) else rounded(s.avatar, size)
             s.kind == "message" || s.kind == "call" -> initial(s.title, accent, bg, size)
-            else -> iconDisc(ctx, s.icon, accent, bg, size)
+            // Email/alerts: the app's own icon is the picture (no second icon in the header).
+            else -> appIcon(ctx, s.pkg, size) ?: iconDisc(ctx, s.icon, accent, bg, size)
         }
     }
 

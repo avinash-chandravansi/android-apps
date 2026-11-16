@@ -64,30 +64,28 @@ private fun SlideView(s: Slide, i: Int, n: Int, sc: Scheme) {
     val ctx = LocalContext.current
     val shape = RoundedCornerShape(28.dp)
     val hero = remember(s, sc) { Art.hero(ctx, s, sc, 192).asImageBitmap() }
-    val appIcon = remember(s.pkg) { Art.appIcon(ctx, s.pkg, 54)?.asImageBitmap() }
     val fg = Color(sc.fg); val fgVar = Color(sc.fgVar); val accent = Color(sc.accent)
     Box(Modifier.fillMaxSize().clip(shape).background(Color(sc.fill))
         .then(if (sc.showGlow) Modifier.background(Brush.linearGradient(listOf(Color(sc.glow).copy(alpha = 0f), Color(sc.glow).copy(alpha = 0.08f), Color(sc.glow).copy(alpha = 0.55f)))) else Modifier)
         .border(if (sc.strokeWidthStrong) 2.dp else 1.dp, Color(sc.stroke), shape)) {
-        Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 12.dp)) {
+        Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (appIcon != null) Image(appIcon, null, Modifier.size(18.dp)) else Icon(painterResource(s.icon), null, Modifier.size(18.dp), tint = accent)
-                Text(s.eyebrow.uppercase(), Modifier.weight(1f).padding(start = 8.dp), color = accent, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.7.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(s.eyebrow.uppercase(), Modifier.weight(1f), color = accent, fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.7.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (s.ai) Icon(painterResource(R.drawable.ic_spark), "AI summary", Modifier.padding(end = 6.dp).size(12.dp), tint = accent)
-                Text(s.time, color = fgVar, fontSize = 12.sp)
+                Text(s.time, color = fgVar, fontSize = 11.sp)
             }
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Image(hero, null, Modifier.size(64.dp))
-                Spacer(Modifier.width(14.dp))
+                Image(hero, null, Modifier.size(48.dp))
+                Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(s.title, color = fg, fontSize = 21.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(s.text, Modifier.padding(top = 4.dp), color = fgVar, fontSize = 15.sp, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(s.title, color = fg, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(s.text, Modifier.padding(top = 2.dp), color = fgVar, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(dots(i, n, accent, fgVar.copy(alpha = 0.32f)), Modifier.weight(1f), fontSize = 10.sp, letterSpacing = 1.sp)
-                if (s.badge != null) Text(s.badge, Modifier.clip(RoundedCornerShape(50)).background(Color(sc.chip)).padding(horizontal = 12.dp, vertical = 4.dp),
-                    color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                if (s.badge != null) Text(s.badge, Modifier.clip(RoundedCornerShape(50)).background(Color(sc.chip)).padding(horizontal = 10.dp, vertical = 3.dp),
+                    color = fg, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             }
         }
     }

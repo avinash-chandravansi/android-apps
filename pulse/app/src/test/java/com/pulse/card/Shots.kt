@@ -42,6 +42,7 @@ class Shots {
         val ctx = paparazzi.context
         mapOf("com.whatsapp" to 0xFF25D366, "com.slack" to 0xFF4A154B, "com.spotify.music" to 0xFF1DB954,
             "com.google.android.dialer" to 0xFF1A73E8, "com.google.android.gm" to 0xFFEA4335).forEach { (p, c) -> AppColors.prime(p, c.toInt()) }
+        com.pulse.card.feed.Art.testIcons = mapOf("com.whatsapp" to 0xFF25D366.toInt(), "com.slack" to 0xFF4A154B.toInt())
         val s = Settings(look = look, events = false, alarm = false, ai = ai, aiKey = if (ai) "x" else "")
         if (ai) {
             Ai.prime(feed[0], s, Ai.Result("Dinner tonight at 8:30 by the lake, still on?", "Reply to Priya"))
@@ -54,7 +55,7 @@ class Shots {
         val host = FrameLayout(ctx).apply { setBackgroundColor(if (look == Look.OLED) 0xFF000000.toInt() else 0xFF15161A.toInt()); setPadding((16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt(), (16 * d).toInt()) }
         val v = rv.apply(ctx, host)
         (v.findViewById<ViewFlipper>(R.id.flipper)).apply { stopFlipping(); displayedChild = index }
-        host.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (180 * d).toInt()))
+        host.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, (140 * d).toInt()))
         paparazzi.snapshot(host, "${look.name.lowercase()}_${if (ai) "ai_" else ""}$index")
     }
 

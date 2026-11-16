@@ -32,7 +32,10 @@ data class Slide(
     val fallback: Intent? = null,
     val colorPkg: String? = pkg,  // whose icon colour paints this slide (null = wallpaper)
     val ai: Boolean = false,      // text rewritten by Nemotron
-)
+) {
+    /** Big image is a person / album art, so the small app icon in the header adds context. */
+    val heroIsPerson get() = avatar != null || kind == "message" || kind == "call"
+}
 
 object Slides {
     private const val MAX = 10
