@@ -18,7 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class Shots {
-    @get:Rule val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_6.copy(nightMode = NightMode.NIGHT), maxPercentDifference = 1.0)
+    @get:Rule val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_6.copy(nightMode = NightMode.NIGHT), maxPercentDifference = 1.0, appCompatEnabled = false)
 
     /** Stand-in "photo": soft gradient portrait. */
     private fun photo(a: Int, b: Int): Bitmap {

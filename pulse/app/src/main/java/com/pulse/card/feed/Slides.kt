@@ -57,7 +57,9 @@ object Slides {
 
     /** Feed items that may become slides, best first. */
     fun candidates(s: Settings, feed: List<FeedItem> = Feed.items.value, now: Long = System.currentTimeMillis()) =
-        feed.filter { it.pkg !in s.excluded }.filter { when (it.kind) {
+        feed.filter { it.pkg !in s.excluded }
+            .filter { !(it.muted && s.show == com.pulse.card.data.Show.IMPORTANT) }   // Tommy muted it
+            .filter { when (it.kind) {
             Kind.MESSAGE, Kind.CALL -> s.messages
             Kind.MEDIA -> s.media && it.active
             Kind.EMAIL, Kind.ALERT -> s.alerts && it.active && (s.show == com.pulse.card.data.Show.ALL || it.important)

@@ -29,6 +29,8 @@ data class FeedItem(
     val active: Boolean = true,
     /** Ranked important by Android (default+ importance, or a person/conversation). */
     val important: Boolean = true,
+    /** Tommy triage muted it (below your threshold). */
+    val muted: Boolean = false,
 )
 
 /** In-memory feed of what matters, fed by the notification listener. */
@@ -44,6 +46,8 @@ object Feed {
         items.update { l -> l.filter { it.key != id } }
         if (id.startsWith("event:") || id.startsWith("alarm:")) hidden.update { it + id }
     }
+
+    fun markMuted(key: String) = items.update { l -> l.map { if (it.key == key) it.copy(muted = true) else it } }
 
     fun upsert(i: FeedItem) = items.update { l -> (listOf(i) + l.filter { it.key != i.key }).take(24) }
 

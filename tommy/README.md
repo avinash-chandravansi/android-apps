@@ -17,3 +17,5 @@ meetings, missed calls extracted by regex), periodic digest of muted alerts (Nan
 available), snooze a muted alert to resurface later, CSV export, onboarding.
 
 Build: `cd tommy && ./gradlew assembleDebug` (Android SDK 35, JDK 17+).
+
+> **Merged:** Tommy now lives inside the combined app in `../pulse/` (tabs Home/Inbox/Actions/Settings + the Pulse widget). This folder is the old standalone version.

@@ -1,4 +1,5 @@
 <resources>
-    <string name="app_name">Pulse</string>
+    <string name="app_name">Tommy</string>
+    <string name="widget_name">Tommy Pulse</string>
     <string name="desc">One card that cycles through your latest messages, alerts, music and plans.</string>
 </resources>

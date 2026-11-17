@@ -15,7 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class ShotsLight {
-    @get:Rule val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_6.copy(nightMode = NightMode.NOTNIGHT), maxPercentDifference = 1.0)
+    @get:Rule val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_6.copy(nightMode = NightMode.NOTNIGHT), maxPercentDifference = 1.0, appCompatEnabled = false)
 
     @Test fun light() {
         val ctx = paparazzi.context

@@ -1,4 +1,16 @@
-# Pulse – one living card for your home screen
+# Tommy – notification triage + Pulse widget (one app)
+
+The app (label "Tommy", package `com.pulse.card`) combines:
+- **Tommy triage** (`tommy/`): one shared notification listener classifies every notification
+  (app lists → your regex → learned relabels → heuristics → optional Gemini Nano), mutes anything
+  below your threshold into the Inbox, extracts Actions (OTP, deliveries, bills, meetings), quiet
+  hours, digest, snooze, CSV export. Tabs: Home, Inbox, Actions, Settings.
+- **Pulse widget** ("Tommy Pulse", Widget tab): the slideshow card described below. Items Tommy
+  muted stay off the card in "Important only" mode.
+
+Icon: adaptive vector (`drawable/ic_launcher_{bg,fg,mono}.xml`) with a themed monochrome layer.
+
+## Pulse widget
 
 A single Material You widget that cycles every few seconds through what matters right now:
 latest message from each chat (with the sender's photo), missed calls, important alerts, what's
