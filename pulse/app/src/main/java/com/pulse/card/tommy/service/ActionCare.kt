@@ -46,8 +46,13 @@ object ActionCare {
             // A phone number in the title: ready to dial (you still press call). A saved contact: the call log, where they are on top.
             val number = Regex("\\+?\\d[\\d\\s-]{7,}\\d").find(a.title)?.value?.filter { it.isDigit() || it == '+' }
             val isPhone = pkg == null || pkg.contains("dialer") || pkg.contains("telecom") || pkg.contains("incallui") || a.appName.equals("Phone", true)
-            if (isPhone && number != null && start(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")))) return "Ready to call"
-            if (isPhone && start(Intent(Intent.ACTION_VIEW, CallLog.Calls.CONTENT_URI))) return "Opened your call log"
+            if (isPhone && number != null && start(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).setPackage(c.getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage))) return "Ready to call"
+            // Straight into your Phone app's recent calls (naming the app, so Android does not ask "Open with").
+            val dialer = c.getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage ?: pkg
+            if (isPhone && dialer != null) {
+                if (start(Intent(Intent.ACTION_VIEW).setType(CallLog.Calls.CONTENT_TYPE).setPackage(dialer))) return "Opened your call log"
+                c.packageManager.getLaunchIntentForPackage(dialer)?.let { if (start(it)) return "Opened Phone" }
+            }
         }
         if (pkg != null) c.packageManager.getLaunchIntentForPackage(pkg)?.let { if (start(it)) return "Opened ${a.appName}" }
         return if (pkg == null) "Nothing to open for this one" else "${a.appName} is not installed any more"

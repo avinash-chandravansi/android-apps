@@ -50,7 +50,7 @@ fun SettingsScreen(vm: MainViewModel) {
             ToggleRow("Tommy decides what buzzes", "Your phone stays quiet; Tommy sounds or vibrates only for what passes, once per chat burst. Calls ring as usual.", s.takeOverAlerts) { v ->
                 vm.update { it.copy(takeOverAlerts = v) }; com.pulse.card.feed.Listener.instance?.applyAlertTakeover(v)
             }
-            ToggleRow("Hold routine updates", "Email, orders, bank and business SMS wait and arrive together every 30 minutes, silently. Chats, calls, codes and anything urgent come right away.", s.holdUpdates) { v ->
+            ToggleRow("Hold for the agent", "With your agent on: everything except your bypass apps, calls, codes and reminders waits silently for its next wake-up, then comes back read and summarised. With the agent off: email, orders and bank SMS arrive together every 30 minutes.", s.holdUpdates) { v ->
                 vm.update { it.copy(holdUpdates = v) }
             }
         } }
@@ -97,23 +97,22 @@ fun SettingsScreen(vm: MainViewModel) {
         } }
 
         item { Section("Patterns") {
-            Hint("Regex matched against title + text before anything else runs.")
-        } }
-        items(s.rules.size) { i ->
-            val r = s.rules[i]
-            Panel(Modifier.fillMaxWidth()) {
+            Hint("Your own text patterns, matched against title and text before anything else runs.")
+            s.rules.forEachIndexed { i, r ->
+                HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (r.action == RuleAction.MUTE) "ALWAYS MUTE" else "ALWAYS ALERT", color = if (r.action == RuleAction.MUTE) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (r.action == RuleAction.MUTE) "Always mute" else "Always alert", fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                            color = if (r.action == RuleAction.MUTE) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.secondary)
+                        Text(r.pattern, fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 3, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Switch(r.enabled, { on -> vm.update { st -> st.copy(rules = st.rules.mapIndexed { j, x -> if (j == i) x.copy(enabled = on) else x }) } })
-                    IconButton({ vm.update { st -> st.copy(rules = st.rules.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Filled.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
+                    IconButton({ vm.update { st -> st.copy(rules = st.rules.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Filled.DeleteOutline, "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                Text(r.pattern, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 4)
             }
-        }
-        item {
-            Row { Button({ addRule = true }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Add pattern") }
+            Row(Modifier.padding(top = 8.dp)) { FilledTonalButton({ addRule = true }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Add pattern") }
                   TextButton({ vm.update { it.copy(rules = com.pulse.card.tommy.data.Settings.DEFAULT_RULES) } }) { Text("Reset") } }
-        }
+        } }
 
         item { Section("What Tommy learned") {
             if (memories.isEmpty()) Hint("Nothing yet. Tap a recent alert on Home and relabel it to teach Tommy.")
