@@ -35,6 +35,16 @@ fun AgentScreen() {
     var runs by remember { mutableStateOf(emptyList<File>()) }
     var open by remember { mutableStateOf<File?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
+    val policyVersion by AgentPolicy.version.collectAsStateWithLifecycle()
+    var wishes by remember { mutableStateOf("") }
+    var wishesSaved by remember { mutableStateOf(true) }
+    var pickApp by remember { mutableStateOf(false) }
+    var recentApps by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) {
+        wishes = Agent.instructions(ctx)
+        recentApps = (ctx as com.pulse.card.App).db.dao().packagesSince(System.currentTimeMillis() - 30L * 86_400_000L).map { it to com.pulse.card.feed.Feed.appLabel(ctx, it) }.sortedBy { it.second.lowercase() }
+    } }
+    fun appName(pkg: String) = com.pulse.card.feed.Feed.appLabel(ctx, pkg)
     LaunchedEffect(Unit) { Agent.load(ctx) }
     LaunchedEffect(box.stage, running, p.lastCleanup) { withContext(Dispatchers.IO) { sizeMb = Sandbox.sizeMb(ctx); runs = Agent.recentRuns(ctx) } }
     val ready = box.stage == Sandbox.Stage.READY
@@ -86,7 +96,7 @@ fun AgentScreen() {
             Text("Model", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AGENT_MODELS.forEach { (id, label) -> FilterChip(p.model == id, { Agent.update(ctx) { it.copy(model = id) } }, { Text(label) }) } }
             Divider(Modifier.padding(vertical = 8.dp))
-            ToggleRow("Let it reply to messages", "Off: it can dismiss, snooze, notify you and change Tommy's rules, but never sends anything to other people.", p.canReply) { v -> Agent.update(ctx) { it.copy(canReply = v) } }
+            ToggleRow("Let it reply to messages", "Off: it can dismiss, snooze, alert you and teach Tommy rules, but never sends anything to other people.", p.canReply) { v -> Agent.update(ctx) { it.copy(canReply = v) } }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ GlobalScope.launch { Agent.run(ctx, force = true) } }, enabled = ready && p.token.isNotBlank() && !running) { Text(if (running) "Running…" else "Run now") }
             }
@@ -94,6 +104,42 @@ fun AgentScreen() {
             if (p.lastSummary.isNotBlank()) {
                 Eyebrow(if (p.lastRun > 0) "Last run · ${fmtTime(p.lastRun)}" else "Status", Modifier.padding(top = 12.dp))
                 Text(p.lastSummary, color = if (p.lastOk) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
+            }
+        } }
+
+        item { Panel(Modifier.fillMaxWidth()) {
+            Eyebrow("Your instructions")
+            Hint("In your own words: what matters, what is noise. The agent reads this first on every run and cannot change it.")
+            OutlinedTextField(wishes, { wishes = it; wishesSaved = false }, Modifier.fillMaxWidth().padding(top = 4.dp), minLines = 4, maxLines = 12, textStyle = LocalTextStyle.current.copy(fontSize = 14.sp))
+            Button({ GlobalScope.launch(Dispatchers.IO) { Agent.saveInstructions(ctx, wishes) }; wishesSaved = true }, enabled = !wishesSaved, modifier = Modifier.padding(top = 8.dp)) { Text(if (wishesSaved) "Saved" else "Save") }
+        } }
+
+        item { Panel(Modifier.fillMaxWidth()) {
+            Eyebrow("Protected apps")
+            Hint("The agent can never hide, quiet or write rules for these. They reach you exactly as Tommy decides.")
+            key(policyVersion) { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AgentPolicy.protectedApps.sortedBy { appName(it).lowercase() }.forEach { pkg -> InputChip(true, { AgentPolicy.setProtected(ctx, pkg, false) }, { Text(appName(pkg)) }, trailingIcon = { Text("×") }) }
+                AssistChip({ pickApp = true }, { Text("Add app") })
+            } }
+        } }
+
+        item { Panel(Modifier.fillMaxWidth()) {
+            Eyebrow("What it has learned")
+            key(policyVersion) {
+                val rules = AgentPolicy.rules
+                Text(if (rules.isEmpty()) "No rules yet" else "${rules.size} rule${if (rules.size == 1) "" else "s"}", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(top = 6.dp))
+                Hint("Rules the agent taught Tommy. They apply the moment a notification arrives, so your watch only flashes for what it marked urgent or Gemini rates urgent. Remove any you disagree with.")
+                rules.forEach { r ->
+                    Divider(Modifier.padding(vertical = 6.dp))
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${appName(r.pkg)} · ${when (r.level) { "urgent" -> "flash the watch"; "normal" -> "no watch flash"; "quiet" -> "silent"; else -> "hidden" }}", fontWeight = FontWeight.SemiBold)
+                            if (r.pattern.isNotEmpty()) Text(r.pattern, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                            if (r.note.isNotBlank()) Text(r.note, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton({ AgentPolicy.removeRule(ctx, r.pkg, r.pattern); com.pulse.card.widget.PulseWidget.request(ctx) }) { Text("Remove") }
+                    }
+                }
             }
         } }
 
@@ -112,6 +158,9 @@ fun AgentScreen() {
         } }
     }
 
+    if (pickApp) AlertDialog(onDismissRequest = { pickApp = false }, confirmButton = { TextButton({ pickApp = false }) { Text("Done") } }, title = { Text("Protect an app") },
+        text = { LazyColumn { items(recentApps.size) { i -> val (pkg, name) = recentApps[i]
+            if (pkg !in AgentPolicy.protectedApps) TextButton({ AgentPolicy.setProtected(ctx, pkg, true); pickApp = false }) { Text(name) } } } })
     open?.let { f -> AlertDialog(onDismissRequest = { open = null }, confirmButton = { TextButton({ open = null }) { Text("Close") } },
         text = { LazyColumn { item { Text(runCatching { f.readText() }.getOrDefault("This run was cleaned up."), fontSize = 13.sp) } } }) }
     if (confirmRemove) AlertDialog(onDismissRequest = { confirmRemove = false }, title = { Text("Remove the Linux sandbox?") },

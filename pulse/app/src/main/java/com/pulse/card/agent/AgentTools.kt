@@ -13,8 +13,6 @@ import com.pulse.card.feed.Feed
 import com.pulse.card.feed.Listener
 import com.pulse.card.feed.Sensitive
 import com.pulse.card.tommy.data.Priority
-import com.pulse.card.tommy.data.RegexRule
-import com.pulse.card.tommy.data.RuleAction
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -43,46 +41,54 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
     private val tools: List<Tool> = listOfNotNull(
         Tool("get_notifications", "Notifications in the phone's shade right now. Each has a key used by dismiss, snooze and reply. Text of verification codes is hidden.", props(), emptyList()) { active().toString(1) },
         Tool("get_history", "What arrived recently and what Tommy did with each one (passed = it reached the user; otherwise Tommy muted it).",
-            props("hours" to int("How far back, default 24, at most 168."), "limit" to int("Most rows to return, default 150.")), emptyList()) { a -> history(a.optInt("hours", 24).coerceIn(1, 168), a.optInt("limit", 150).coerceIn(1, 500)) },
+            props("hours" to int("How far back, default 24, at most 168."), "limit" to int("Most rows to return (newest first), default 80, at most 200."), "package" to str("Optional: only this app.")), emptyList()) { a ->
+            history(a.optInt("hours", 24).coerceIn(1, 168), a.optInt("limit", 80).coerceIn(1, 200), a.optString("package")) },
         Tool("dismiss", "Remove notifications from the shade. They stay in Tommy's inbox. Use for noise the user does not need to see.",
             props("keys" to strs("Keys from get_notifications."), "why" to str("Short reason, kept in the run log.")), listOf("keys")) { a ->
             val keys = a.getJSONArray("keys").let { k -> List(k.length()) { k.getString(it) } }
             val known = listener().activeNotifications.orEmpty().associateBy { it.key }
-            val done = keys.filter { k -> known[k]?.let { !it.isOngoing && it.packageName != ctx.packageName && listener().agentDismiss(k) } == true }
+            val done = keys.filter { k -> known[k]?.let { !it.isOngoing && it.packageName != ctx.packageName && it.packageName !in AgentPolicy.protectedApps && listener().agentDismiss(k) } == true }
             done.forEach { k -> did("dismissed ${label(known[k]!!.packageName)}: ${title(known[k]!!.notification).take(40)} (${a.optString("why")})") }
-            "Dismissed ${done.size} of ${keys.size}."
+            "Dismissed ${done.size} of ${keys.size}." + if (done.size < keys.size) " The rest are gone already, ongoing, or from a protected app." else ""
         },
         Tool("snooze", "Hide one notification now and bring it back after some minutes.",
             props("key" to str("Key from get_notifications."), "minutes" to int("5 to 720."), "why" to str("Short reason.")), listOf("key", "minutes")) { a ->
             val m = a.getInt("minutes").coerceIn(5, 720); val k = a.getString("key")
             val sbn = listener().activeNotifications.orEmpty().firstOrNull { it.key == k } ?: error("No such notification.")
+            require(sbn.packageName !in AgentPolicy.protectedApps) { "That app is protected by the user. Leave it alone." }
             if (listener().agentSnooze(k, m * 60_000L)) { did("snoozed ${label(sbn.packageName)}: ${title(sbn.notification).take(40)} for $m min (${a.optString("why")})"); "Snoozed for $m minutes." } else "Could not snooze it."
         },
         Tool("notify_user", "Show the user a notification from you: a summary, a reminder, or something they must not miss. Keep it short and never include verification codes.",
-            props("title" to str("At most 50 characters."), "text" to str("At most 300 characters."), "urgent" to bool("True buzzes the phone. Only for things that cannot wait.")), listOf("title", "text")) { a ->
+            props("title" to str("At most 50 characters."), "text" to str("At most 300 characters."), "urgent" to bool("True buzzes the phone and flashes and vibrates the watch. Only for things that cannot wait.")), listOf("title", "text")) { a ->
             notifyUser(a.getString("title").take(60), a.getString("text").take(400), a.optBoolean("urgent")); "Shown."
         },
-        Tool("get_settings", "Tommy's triage settings: threshold, apps that always alert or are always muted, text rules, quiet hours.", props(), emptyList()) { settings() },
+        Tool("get_settings", "Tommy's settings: threshold, always-alert and always-mute apps, the user's protected apps, the user's own text rules, quiet hours, and the rules you have taught so far.", props(), emptyList()) { settings() },
         Tool("set_app_mode", "Make an app always alert, always muted, or back to normal triage.",
             props("package" to str("Android package name, as seen in get_notifications or get_history."), "mode" to str("always_alert, always_mute or normal."), "why" to str("Short reason.")), listOf("package", "mode")) { a ->
             val pkg = a.getString("package"); val mode = a.getString("mode")
             require(mode in setOf("always_alert", "always_mute", "normal")) { "mode must be always_alert, always_mute or normal" }
+            require(pkg !in AgentPolicy.protectedApps) { "That app is protected by the user. Leave it alone." }
             require(pkg != ctx.packageName && runCatching { ctx.packageManager.getApplicationInfo(pkg, 0) }.isSuccess) { "No such app installed." }
             runBlocking { app.settings.update { s -> s.copy(whitelist = if (mode == "always_alert") s.whitelist + pkg else s.whitelist - pkg, blacklist = if (mode == "always_mute") s.blacklist + pkg else s.blacklist - pkg) } }
             did("set ${label(pkg)} to $mode (${a.optString("why")})"); "Done."
         },
-        Tool("add_text_rule", "Add a rule: notifications whose title or text match this regular expression always alert, or are always muted. Use sparingly, for patterns seen several times.",
-            props("pattern" to str("Java regular expression; prefix (?i) for case-insensitive."), "action" to str("ALERT or MUTE."), "why" to str("Short reason.")), listOf("pattern", "action")) { a ->
-            val pat = a.getString("pattern"); val act = RuleAction.valueOf(a.getString("action").uppercase())
-            Regex(pat); require(pat.length in 4..300) { "Pattern too short or too long." }
-            require(!Regex(pat).containsMatchIn("hello, are you free to talk?")) { "That pattern is too broad: it matches ordinary messages." }
-            runBlocking { app.settings.update { s -> if (s.rules.any { it.pattern == pat }) s else s.copy(rules = s.rules + RegexRule(pat, act)) } }
-            did("added rule $act /$pat/ (${a.optString("why")})"); "Rule added."
+        Tool("set_rule", "Teach Tommy how loud one kind of notification should be from now on. Applied instantly to every future match, between your runs. " +
+            "Levels: urgent = buzz the phone and flash the watch; normal = arrives as usual but never flashes the watch; quiet = stays in the shade silently, not on the watch; mute = removed from the shade. " +
+            "Calling it again for the same package and pattern replaces the rule.",
+            props("package" to str("Android package name."), "pattern" to str("Java regular expression matched against title and text; prefix (?i) to ignore case. Empty string = every notification from the app."),
+                "level" to str("urgent, normal, quiet or mute."), "why" to str("One line: what you saw and why this level. Shown to the user.")), listOf("package", "level", "why")) { a ->
+            val pkg = a.getString("package"); val pat = a.optString("pattern"); val level = a.getString("level").lowercase()
+            if (pat.isNotEmpty() && level in setOf("quiet", "mute")) require(!Regex(pat).containsMatchIn("hello, are you free to talk?")) { "That pattern is too broad: it matches ordinary messages." }
+            AgentPolicy.setRule(ctx, pkg, pat, level, a.getString("why"))
+            com.pulse.card.widget.PulseWidget.request(ctx)
+            did("rule: ${label(pkg)} ${if (pat.isEmpty()) "(everything)" else "/$pat/"} -> $level (${a.getString("why")})"); "Rule saved."
         },
-        Tool("remove_text_rule", "Remove a text rule by its exact pattern.", props("pattern" to str("Exact pattern from get_settings.")), listOf("pattern")) { a ->
-            val pat = a.getString("pattern")
-            runBlocking { app.settings.update { s -> s.copy(rules = s.rules.filter { it.pattern != pat }) } }
-            did("removed rule /$pat/"); "Removed."
+        Tool("remove_rule", "Remove one of your learned rules.", props("package" to str("Package of the rule."), "pattern" to str("Its exact pattern (empty string for an app-wide rule).")), listOf("package")) { a ->
+            if (AgentPolicy.removeRule(ctx, a.getString("package"), a.optString("pattern"))) { com.pulse.card.widget.PulseWidget.request(ctx); did("removed rule for ${label(a.getString("package"))} /${a.optString("pattern")}/"); "Removed." } else "No such rule."
+        },
+        Tool("get_watch_alerts", "What flashed and buzzed the user's watch recently (app, title, time). Review these every run: each one interrupted the user, so decide whether it deserved to.",
+            props("hours" to int("How far back, default 24.")), emptyList()) { a ->
+            JSONArray().apply { AgentPolicy.recentFlashes(System.currentTimeMillis() - a.optInt("hours", 24).coerceIn(1, 168) * 3600_000L).forEach { put(JSONObject().put("app", it.app).put("title", it.title).put("time", stamp(it.time))) } }.toString(1)
         },
         Tool("set_quiet_hours", "Turn quiet hours on or off and set when they run. During quiet hours only urgent notifications alert.",
             props("enabled" to bool("On or off."), "start" to str("HH:mm, 24-hour."), "end" to str("HH:mm, 24-hour.")), listOf("enabled")) { a ->
@@ -133,14 +139,21 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
             }
     }
 
-    private fun history(hours: Int, limit: Int) = JSONArray().apply {
-        runBlocking { app.db.dao().since(System.currentTimeMillis() - hours * 3600_000L) }.take(limit).forEach { put(row(it)) }
-    }.toString(1)
+    /** Compact on purpose: one short line per notification, so a whole day fits in one tool result. */
+    private fun history(hours: Int, limit: Int, pkg: String): String {
+        val all = runBlocking { app.db.dao().since(System.currentTimeMillis() - hours * 3600_000L) }.filter { pkg.isBlank() || it.pkg == pkg }
+        val rows = all.take(limit).joinToString("\n") { a ->
+            "${stamp(a.time)} | ${a.appName} (${a.pkg}) | ${a.priority.name}${if (a.passed) "" else " muted"} | ${safeTitle(a.title, a.text).take(60)} | ${safe(a.title, a.text).replace('\n', ' ').take(160)}"
+        }
+        return "time | app (package) | Tommy's priority | title | text\n$rows" + if (all.size > limit) "\n(${all.size - limit} older rows not shown; ask for fewer hours or one package.)" else ""
+    }
 
     private fun settings(): String = runBlocking { app.settings.current() }.let { s ->
         JSONObject().put("paused", s.paused).put("alert_at_or_above", s.threshold.name)
             .put("always_alert", JSONArray(s.whitelist.map { "$it (${label(it)})" })).put("always_mute", JSONArray(s.blacklist.map { "$it (${label(it)})" }))
-            .put("text_rules", JSONArray(s.rules.filter { it.enabled }.map { "${it.action} /${it.pattern}/" }))
+            .put("user_text_rules_read_only", JSONArray(s.rules.filter { it.enabled }.map { "${it.action} /${it.pattern}/" }))
+            .put("protected_apps_never_touch", JSONArray(AgentPolicy.protectedApps.map { "$it (${label(it)})" }))
+            .put("your_rules", JSONArray(AgentPolicy.rules.map { JSONObject().put("package", it.pkg).put("app", label(it.pkg)).put("pattern", it.pattern).put("level", it.level).put("why", it.note) }))
             .put("quiet_hours", if (s.quietEnabled) "%02d:%02d-%02d:%02d".format(s.quietStart / 60, s.quietStart % 60, s.quietEnd / 60, s.quietEnd % 60) else "off")
             .put("hold_routine_updates", s.holdUpdates).toString(1)
     }
@@ -155,7 +168,10 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
         nm.notify(5000 + (System.currentTimeMillis() % 1000).toInt(), NotificationCompat.Builder(ctx, if (urgent) "agent_urgent" else "agent")
             .setSmallIcon(com.pulse.card.R.drawable.ic_stat_tommy).setContentTitle(title).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build())
-        if (urgent) com.pulse.card.tommy.service.Alerter.alert(ctx, Priority.URGENT)
+        if (urgent) {
+            com.pulse.card.tommy.service.Alerter.alert(ctx, Priority.URGENT)
+            AgentPolicy.raise(title, text); com.pulse.card.widget.PulseWidget.request(ctx)      // an urgent card: the watch wakes, flashes and buzzes
+        }
         did("notified you${if (urgent) " (urgent)" else ""}: $title")
     }
 

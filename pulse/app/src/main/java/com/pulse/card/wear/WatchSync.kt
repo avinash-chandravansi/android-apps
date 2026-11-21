@@ -59,6 +59,7 @@ object WatchSync {
         if (sig == sigSlides) return
         sigSlides = sig
         val ctx = c.applicationContext
+        slides.filter { it.urgent && !it.id.startsWith("agent:") }.forEach { com.pulse.card.agent.AgentPolicy.logFlash(ctx, it.id, it.eyebrow.substringBefore(" · "), it.title) }
         scope.launch {
             runCatching {
                 var budget = BUDGET

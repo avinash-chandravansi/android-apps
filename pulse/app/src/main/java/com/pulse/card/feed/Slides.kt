@@ -54,7 +54,7 @@ object Slides {
             .distinctBy { it.title to it.text }   // same text twice (re-posted or mirrored notifications) shows once
             .take(if (s.show == com.pulse.card.data.Show.ALL) MAX - 2 else MAX - 4)
         val music = items.firstOrNull { it.kind == Kind.MEDIA }?.let { media(ctx, it) }
-        val out = (main.take(1) + listOfNotNull(music) + main.drop(1)).toMutableList()
+        val out = (agentAlerts(ctx, now) + main.take(1) + listOfNotNull(music) + main.drop(1)).toMutableList()
 
         if (s.events) nextEvent(ctx, now)?.let { out += it }
         if (s.alarm) nextAlarm(ctx, now)?.let { out += it }
@@ -64,9 +64,10 @@ object Slides {
 
     /** Feed items that may become slides, best first. */
     fun candidates(s: Settings, feed: List<FeedItem> = Feed.items.value, now: Long = System.currentTimeMillis()): List<FeedItem> {
-        fun priority(it: FeedItem) = Ai.cached(it, s)?.priority ?: Ai.NORMAL
+        fun priority(it: FeedItem) = when (learned(it)) { "urgent" -> Ai.URGENT; null -> Ai.cached(it, s)?.priority ?: Ai.NORMAL; else -> Ai.NORMAL }
         return feed.filter { it.pkg !in s.excluded }
             .filter { !(it.muted && s.show == com.pulse.card.data.Show.IMPORTANT) }   // Tommy muted it
+            .filter { learned(it) !in setOf("quiet", "mute") }                          // your agent learned this is noise
             .filter { !Sensitive.looksLikeCode(it) }                                    // verification codes never go on the widget or the watch
             .filter { s.show == com.pulse.card.data.Show.ALL || it.kind == Kind.MEDIA || tommyAllows(it) }   // promos, gate logs, chatter: never on the card
             .filter { !(s.dropLow && s.engine == com.pulse.card.data.AiEngine.CLOUD && priority(it) == Ai.LOW) }   // Gemini says it can wait
@@ -100,8 +101,17 @@ object Slides {
             i.kind == Kind.EMAIL -> "Open"
             else -> null
         },
-        avatar = i.avatar, intent = i.intent, fallback = launch(ctx, i.pkg), ai = ai != null, urgent = ai?.priority == Ai.URGENT,
+        avatar = i.avatar, intent = i.intent, fallback = launch(ctx, i.pkg), ai = ai != null, urgent = when (learned(i)) { "urgent" -> true; null -> ai?.priority == Ai.URGENT; else -> false },
     ) }
+
+    /** What your agent decided for this kind of notification (null: no rule, Gemini's rating stands). */
+    private fun learned(i: FeedItem) = com.pulse.card.agent.AgentPolicy.match(i.pkg, i.title, i.text)?.level
+
+    /** Alerts the agent raised itself: urgent cards, so they flash the watch like any other urgent item. */
+    private fun agentAlerts(ctx: Context, now: Long) = com.pulse.card.agent.AgentPolicy.liveAlerts(now).filter { it.id !in Feed.hidden.value }.map { a ->
+        Slide(a.id, "alert", "Tommy agent", ctx.packageName, R.drawable.ic_bell, hm(a.time), a.title, a.text, "Agent", null,
+            fallback = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName), urgent = true)
+    }
 
     private fun media(ctx: Context, i: FeedItem) = Slide(i.key, "media", i.app, i.pkg, R.drawable.ic_music, "", i.title, i.text.ifBlank { "Now playing" },
         "Now playing", i.avatar, round = false, intent = i.intent, fallback = launch(ctx, i.pkg))

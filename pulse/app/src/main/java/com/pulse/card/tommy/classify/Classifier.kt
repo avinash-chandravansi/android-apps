@@ -60,6 +60,17 @@ class ClassifierPipeline(ctx: Context, private val settings: SettingsRepo, priva
             }
         }
 
+        // What your agent learned (never for protected apps).
+        com.pulse.card.agent.AgentPolicy.match(n.pkg, n.title, n.text)?.let { r ->
+            val why = "Your agent: " + r.note.ifBlank { r.level }
+            return when (r.level) {
+                "urgent" -> d(Priority.URGENT, Source.AGENT, why, true)
+                "normal" -> d(Priority.IMPORTANT, Source.AGENT, why, true)
+                "quiet" -> Decision(Priority.LOW, Source.AGENT, why, passed = true, buzz = false)
+                else -> d(Priority.SILENT, Source.AGENT, why, false)
+            }
+        }
+
         if (s.learn) memory.get(n.pkg, memoryKey(n))?.let {
             return d(it.priority, Source.MEMORY, "You marked “${n.title.take(30)}” as ${it.priority.label} before.")
         }

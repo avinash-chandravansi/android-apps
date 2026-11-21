@@ -44,7 +44,7 @@ object Feed {
     /** Tapped: it's been seen, take it off the card. */
     fun remove(id: String) {
         items.update { l -> l.filter { it.key != id } }
-        if (id.startsWith("event:") || id.startsWith("alarm:")) hidden.update { it + id }
+        if (id.startsWith("event:") || id.startsWith("alarm:") || id.startsWith("agent:")) hidden.update { it + id }
     }
 
     fun markMuted(key: String) = items.update { l -> l.map { if (it.key == key) it.copy(muted = true) else it } }

@@ -38,6 +38,7 @@ object UrgentAlert {
     fun onUrgent(c: Context, item: FeedItem) {
         val ctx = c.applicationContext
         if (!(ctx as App).prefs.now().lockAlert) return
+        com.pulse.card.agent.AgentPolicy.match(item.pkg, item.title, item.text)?.let { if (it.level != "urgent") { Log.i(TAG, "skip ${item.app}: your agent learned this is not urgent"); return } }
         // Only fresh notifications (not old ones re-read after a restart), and each at most once.
         if (!item.active) { Log.i(TAG, "skip ${item.app}: notification already cleared"); return }
         if (System.currentTimeMillis() - item.time > 3 * 60_000L) { Log.i(TAG, "skip ${item.app}: older than 3 minutes"); return }
