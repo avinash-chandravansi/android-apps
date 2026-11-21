@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" xmlns:tools="http://schemas.android.com/tools" tools:ignore="QueryAllPackagesPermission" />
 
     <application android:name=".App" android:allowBackup="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:supportsRtl="true" android:theme="@style/Theme.Pulse">
@@ -17,6 +19,10 @@
         <activity android:name=".ui.OpenActivity" android:exported="false" android:excludeFromRecents="true" android:noHistory="true"
             android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Full-screen urgent alert over the lock screen (masked until you unlock). -->
+        <activity android:name=".alert.UrgentLockActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true"
+            android:launchMode="singleInstance" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/Theme.Pulse" />
+
         <receiver android:name=".widget.PulseWidget" android:exported="true" android:label="@string/widget_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -25,6 +31,13 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/pulse_info" />
         </receiver>
+
+        <service android:name=".wear.WatchListener" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/pulse" />
+            </intent-filter>
+        </service>
 
         <service android:name=".feed.Listener" android:exported="true" android:label="@string/app_name"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">

@@ -38,6 +38,8 @@ val AI_MODELS = listOf(
 
 /** Slide lengths; each has its own border-timer animation (see tools/gen_rings.py). */
 val INTERVALS = listOf(3, 5, 8, 10, 12)
+/** How often (minutes) the Gemini API is asked to triage new notifications; one batched request each time. */
+val AI_INTERVALS = listOf(1, 2, 5, 10, 15)
 
 data class Settings(
     val messages: Boolean = true,
@@ -59,6 +61,11 @@ data class Settings(
     val localModelName: String = "",
     val chargingOnly: Boolean = false,
     val transition: Transition = Transition.NONE,
+    /** Gemini API only: hide notifications it rates low priority. */
+    val dropLow: Boolean = true,
+    val aiIntervalMin: Int = 2,
+    /** Urgent (Gemini) items light up the lock screen with a masked full-screen alert, when the phone is lying still. */
+    val lockAlert: Boolean = true,
 ) {
     val aiReady get() = when (engine) { AiEngine.OFF -> false; AiEngine.CLOUD -> aiKey.isNotBlank(); AiEngine.LOCAL -> localModelPath.isNotBlank() && java.io.File(localModelPath).exists() }
     /** Which model the cached summaries belong to. */
@@ -75,6 +82,7 @@ class Prefs(private val ctx: Context) {
         val show = stringPreferencesKey("show"); val look = stringPreferencesKey("look"); val ai = booleanPreferencesKey("ai"); val engine = stringPreferencesKey("engine")
         val localPath = stringPreferencesKey("localPath"); val localName = stringPreferencesKey("localName"); val charging = booleanPreferencesKey("chargingOnly"); val transition = stringPreferencesKey("transition")
         val aiKey = stringPreferencesKey("aiKey"); val aiModel = stringPreferencesKey("aiModel"); val aiStyle = stringPreferencesKey("aiStyle")
+        val dropLow = booleanPreferencesKey("dropLow"); val lockAlert = booleanPreferencesKey("lockAlert"); val aiInterval = intPreferencesKey("aiIntervalMin")
     }
     val flow: Flow<Settings> = ctx.ds.data.map { p ->
         val d = Settings()
@@ -85,7 +93,8 @@ class Prefs(private val ctx: Context) {
             (p[K.aiKey] ?: d.aiKey).takeUnless { it.startsWith("nvapi-") } ?: "",
             (p[K.aiModel] ?: d.aiModel).takeUnless { it.startsWith("nvidia/") } ?: d.aiModel, runCatching { AiStyle.valueOf(p[K.aiStyle]!!) }.getOrDefault(d.aiStyle),
             p[K.localPath] ?: d.localModelPath, p[K.localName] ?: d.localModelName, p[K.charging] ?: d.chargingOnly,
-            runCatching { Transition.valueOf(p[K.transition]!!) }.getOrDefault(d.transition))
+            runCatching { Transition.valueOf(p[K.transition]!!) }.getOrDefault(d.transition),
+            p[K.dropLow] ?: d.dropLow, p[K.aiInterval] ?: d.aiIntervalMin, p[K.lockAlert] ?: d.lockAlert)
     }
     fun now(): Settings = runBlocking { flow.first() }
     suspend fun update(f: (Settings) -> Settings) {
@@ -94,6 +103,7 @@ class Prefs(private val ctx: Context) {
             it[K.messages] = s.messages; it[K.alerts] = s.alerts; it[K.media] = s.media; it[K.events] = s.events; it[K.alarm] = s.alarm
             it[K.interval] = s.intervalSec; it[K.tone] = s.tone.name; it[K.hide] = s.hideText; it[K.excluded] = s.excluded
             it[K.show] = s.show.name; it[K.look] = s.look.name; it[K.engine] = s.engine.name; it[K.localPath] = s.localModelPath; it[K.localName] = s.localModelName; it[K.charging] = s.chargingOnly; it[K.transition] = s.transition.name; it[K.aiKey] = s.aiKey.trim(); it[K.aiModel] = s.aiModel.trim(); it[K.aiStyle] = s.aiStyle.name
+            it[K.dropLow] = s.dropLow; it[K.aiInterval] = s.aiIntervalMin; it[K.lockAlert] = s.lockAlert
         }
     }
 }

@@ -49,7 +49,7 @@ class PulseWidget : AppWidgetProvider() {
 
         fun signature(s: com.pulse.card.data.Settings, slides: List<Slide>, aspect: Float, dark: Boolean): Int =
             listOf(s.look, s.intervalSec, s.transition, aspect, dark, slides.map {
-                listOf(it.id, it.title, it.text, it.badge, it.time, it.eyebrow, it.colorPkg, it.ai, it.avatar?.generationId)
+                listOf(it.id, it.title, it.text, it.badge, it.time, it.eyebrow, it.colorPkg, it.ai, it.urgent, it.avatar?.generationId)
             }).hashCode()
         private val worker = Executors.newSingleThreadExecutor()
         private var pending: Runnable? = null
@@ -62,11 +62,12 @@ class PulseWidget : AppWidgetProvider() {
         }
 
         fun render(c: Context) {
-            val mgr = AppWidgetManager.getInstance(c)
-            val ids = mgr.getAppWidgetIds(ComponentName(c, PulseWidget::class.java)); if (ids.isEmpty()) return
             Feed.prune()
             val s = (c as App).prefs.now()
             val slides = Slides.build(c, s)
+            com.pulse.card.wear.WatchSync.pushSlides(c, slides)      // the watch app shows the same slides
+            val mgr = AppWidgetManager.getInstance(c)
+            val ids = mgr.getAppWidgetIds(ComponentName(c, PulseWidget::class.java)); if (ids.isEmpty()) return
             // Each widget gets the border timer drawn for its own shape.
             ids.forEach { id ->
                 val o = mgr.getAppWidgetOptions(id)
@@ -104,6 +105,13 @@ class PulseWidget : AppWidgetProvider() {
             // Card: fill + app-coloured glow + outline (outline is the whole look in OLED mode).
             v.setInt(R.id.bg_fill, "setColorFilter", sc.fill)
             if (sc.showGlow) v.setInt(R.id.bg_glow, "setColorFilter", sc.glow) else v.setViewVisibility(R.id.bg_glow, View.GONE)
+            // Urgent (Gemini): the card breathes in the app's colour. A looping animated vector in a ProgressBar, so no app wake-ups.
+            if (s.urgent) {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    v.setViewVisibility(R.id.pulse, View.VISIBLE)
+                    v.setColorStateList(R.id.pulse, "setIndeterminateTintList", ColorStateList.valueOf(sc.accent))
+                } else v.setInt(R.id.bg_fill, "setColorFilter", ColorUtils.blendARGB(sc.fill, sc.accent, 0.22f))   // no animation before Android 12: static tint
+            }
             // Border timer: faint track + bright line in the app's colour that runs around once per slide.
             v.setImageViewResource(R.id.bg_stroke, track)
             if (Build.VERSION.SDK_INT >= 31 && timer) {

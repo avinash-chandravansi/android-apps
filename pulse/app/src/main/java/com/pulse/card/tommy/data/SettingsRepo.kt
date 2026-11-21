@@ -29,6 +29,10 @@ data class Settings(
     val digestHours: Int = 4,
     val extractActions: Boolean = true,
     val learn: Boolean = true,
+    /** Tommy decides what buzzes: the system plays no notification sounds/vibrations, Tommy alerts only for what passes. Calls are not affected. */
+    val takeOverAlerts: Boolean = true,
+    /** Routine updates (email, orders, bank and business SMS, generic app updates) are held and released together every 30 minutes. */
+    val holdUpdates: Boolean = true,
 ) {
     fun thresholdFor(pkg: String) = appThreshold[pkg] ?: threshold
 
@@ -60,6 +64,7 @@ class SettingsRepo(private val ctx: Context) {
         val quietEnabled = booleanPreferencesKey("quietEnabled"); val quietStart = intPreferencesKey("quietStart"); val quietEnd = intPreferencesKey("quietEnd")
         val digestEnabled = booleanPreferencesKey("digestEnabled"); val digestHours = intPreferencesKey("digestHours")
         val extract = booleanPreferencesKey("extract"); val learn = booleanPreferencesKey("learn")
+        val takeOver = booleanPreferencesKey("takeOverAlerts"); val hold = booleanPreferencesKey("holdUpdates")
     }
 
     val flow: Flow<Settings> = ctx.store.data.map { p ->
@@ -80,6 +85,8 @@ class SettingsRepo(private val ctx: Context) {
             digestHours = p[K.digestHours] ?: d.digestHours,
             extractActions = p[K.extract] ?: d.extractActions,
             learn = p[K.learn] ?: d.learn,
+            takeOverAlerts = p[K.takeOver] ?: d.takeOverAlerts,
+            holdUpdates = p[K.hold] ?: d.holdUpdates,
         )
     }
 
@@ -95,7 +102,7 @@ class SettingsRepo(private val ctx: Context) {
             it[K.rules] = encodeRules(s.rules)
             it[K.quietEnabled] = s.quietEnabled; it[K.quietStart] = s.quietStart; it[K.quietEnd] = s.quietEnd
             it[K.digestEnabled] = s.digestEnabled; it[K.digestHours] = s.digestHours
-            it[K.extract] = s.extractActions; it[K.learn] = s.learn
+            it[K.extract] = s.extractActions; it[K.learn] = s.learn; it[K.takeOver] = s.takeOverAlerts; it[K.hold] = s.holdUpdates
         }
     }
 

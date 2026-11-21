@@ -23,25 +23,51 @@ class Listener : NotificationListenerService() {
 
     /** Notifications Tommy itself removed from the shade (muted): not a user dismissal. */
     private val mutedByTommy = ConcurrentHashMap.newKeySet<String>()
+    /** Keys already seen, to tell a new notification from an update of one (updates marked "alert once" never buzz again). */
+    private val seenKeys = ConcurrentHashMap.newKeySet<String>()
+    /** Notifications Tommy snoozed until the next batch; when the system brings them back they go straight to the shade, silently. */
+    private val held = ConcurrentHashMap.newKeySet<String>()
+
+    /** Milliseconds until the next :00 or :30 (at least 5 minutes away, so nothing is released right after it was held). */
+    private fun untilNextBatch(now: Long = System.currentTimeMillis()): Long {
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = now; set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }
+        val m = c.get(java.util.Calendar.MINUTE); c.add(java.util.Calendar.MINUTE, (if (m < 30) 30 else 60) - m)
+        var ms = c.timeInMillis - now; if (ms < 5 * 60_000L) ms += 30 * 60_000L
+        return ms
+    }
+
+    /** Tommy decides what buzzes: ask the system to play no notification sounds/vibrations. It ends automatically if Tommy stops. Calls are untouched. */
+    fun applyAlertTakeover(on: Boolean) {
+        runCatching { requestListenerHints(if (on) HINT_HOST_DISABLE_NOTIFICATION_EFFECTS else 0) }
+        android.util.Log.i("TommyAlert", "take over alerts: $on (hints=${runCatching { currentListenerHints }.getOrDefault(-1)})")
+    }
+
+    companion object { @Volatile var instance: Listener? = null }
 
     override fun onListenerConnected() {
+        instance = this
         Feed.connected.value = true
         val ranking = currentRanking
         activeNotifications?.sortedBy { it.postTime }?.forEach { sbn ->
             Feed.parse(this, sbn, Ranking().takeIf { ranking.getRanking(sbn.key, it) })?.let(Feed::upsert)
         }
-        PulseWidget.request(this)
+        PulseWidget.request(this); Summarizer.onNewItem(this)
         scope.launch {
+            applyAlertTakeover(app.settings.current().takeOverAlerts)
             app.db.dao().prune(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
             val s = app.settings.current()
             DigestWorker.schedule(this@Listener, s.digestHours, s.digestEnabled)
         }
     }
-    override fun onListenerDisconnected() { Feed.connected.value = false }
+    override fun onListenerDisconnected() { Feed.connected.value = false; if (instance === this) instance = null }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) {
         val ranking = Ranking().takeIf { rankingMap.getRanking(sbn.key, it) }
-        Feed.parse(this, sbn, ranking)?.let { Feed.upsert(it); PulseWidget.request(this); Summarizer.onNewItem(this) }
+        Feed.parse(this, sbn, ranking)?.let {
+            Feed.upsert(it); PulseWidget.request(this); Summarizer.onNewItem(this)
+            // Gemini already rated this exact text urgent before: alert now instead of waiting for a new rating that will never come.
+            scope.launch { if (Ai.cached(it, app.prefs.now())?.priority == Ai.URGENT) com.pulse.card.alert.UrgentAlert.onUrgent(this@Listener, it) }
+        }
         triage(sbn, ranking)
     }
 
@@ -53,6 +79,7 @@ class Listener : NotificationListenerService() {
     /** Tommy: classify, maybe mute, store in the inbox, extract actions. */
     private fun triage(sbn: StatusBarNotification, rank: Ranking?) {
         if (sbn.packageName == packageName) return
+        if (held.remove(sbn.key)) return            // released from its batch: show quietly, it was already triaged
         val n = sbn.notification
         if (sbn.isOngoing || n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
@@ -60,6 +87,9 @@ class Listener : NotificationListenerService() {
         if (title.isBlank() && text.isBlank()) return
 
         val key = sbn.key; val pkg = sbn.packageName
+        val update = !seenKeys.add(key)
+        if (seenKeys.size > 2000) seenKeys.clear()
+        val alertOnce = n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0
         val inc = Incoming(pkg, Feed.appLabel(this, pkg), title, text, n.category,
             rank?.importance ?: -1, android.os.Build.VERSION.SDK_INT >= 30 && rank?.isConversation == true, rank?.channel?.id.orEmpty())
 
@@ -67,9 +97,16 @@ class Listener : NotificationListenerService() {
             val s = app.settings.current()
             if (s.paused) return@launch
             val d = app.pipeline.classify(inc)
+            if (d.passed && d.priority == com.pulse.card.tommy.data.Priority.URGENT) CloudBatch.kick(this@Listener, fast = true)   // let Gemini confirm it now
+            // Tommy decides what buzzes: only what passed, not follow-ups/repeats, and not updates of a notification that asked to alert once.
+            if (s.takeOverAlerts && d.passed && d.buzz && !(update && alertOnce)) com.pulse.card.tommy.service.Alerter.alert(this@Listener, d.priority, inc.sysImportance)
             if (!d.passed) {
                 mutedByTommy.add(key); Feed.markMuted(key); PulseWidget.request(this@Listener)
                 cancelNotification(key)
+            } else if (d.hold) {
+                held.add(key); mutedByTommy.add(key)
+                runCatching { snoozeNotification(key, untilNextBatch()) }.onFailure { held.remove(key); mutedByTommy.remove(key) }
+                android.util.Log.i("TommyAlert", "held for the next batch: ${inc.appName}")
             }
             val now = System.currentTimeMillis()
             val id = app.db.dao().insert(AlertEntity(
@@ -79,6 +116,7 @@ class Listener : NotificationListenerService() {
             if (s.extractActions) ActionExtractor.extract(id, inc, now).forEach { a ->
                 if (a.payload.isEmpty() || app.db.actions().dup(a.type, a.payload, now - 6 * 3600_000L) == 0) app.db.actions().insert(a)
             }
+            com.pulse.card.wear.WatchSync.pushTommy(this@Listener)
         }
     }
 
