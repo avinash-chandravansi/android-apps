@@ -5,7 +5,7 @@
         <activity android:name="com.pulse.card.alert.UrgentLockActivity" android:exported="true" tools:replace="android:exported" />
         <!-- Debug builds only: `adb shell am broadcast -n com.pulse.card/.DebugReceiver -a com.pulse.card.DEBUG_LOCK_ALERT` shows the lock-screen alert for a fake item. -->
         <receiver android:name="com.pulse.card.DebugReceiver" android:exported="true">
-            <intent-filter><action android:name="com.pulse.card.DEBUG_LOCK_ALERT" /><action android:name="com.pulse.card.DEBUG_POCKET_CHECK" /><action android:name="com.pulse.card.DEBUG_CLEAN_TEST" /><action android:name="com.pulse.card.DEBUG_SENDERS" /><action android:name="com.pulse.card.DEBUG_RETRIAGE" /></intent-filter>
+            <intent-filter><action android:name="com.pulse.card.DEBUG_LOCK_ALERT" /><action android:name="com.pulse.card.DEBUG_POCKET_CHECK" /><action android:name="com.pulse.card.DEBUG_CLEAN_TEST" /><action android:name="com.pulse.card.DEBUG_SENDERS" /><action android:name="com.pulse.card.DEBUG_RETRIAGE" /><action android:name="com.pulse.card.DEBUG_BOX_INSTALL" /><action android:name="com.pulse.card.DEBUG_BOX_EXEC" /><action android:name="com.pulse.card.DEBUG_AGENT_RUN" /><action android:name="com.pulse.card.DEBUG_AGENT_MCP" /></intent-filter>
         </receiver>
     </application>
 </manifest>

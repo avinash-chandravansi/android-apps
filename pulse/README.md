@@ -68,3 +68,22 @@ Debug builds of `wear/` accept `adb shell am broadcast -n com.pulse.card/com.pul
 
 Build: `./gradlew :app:assembleDebug :wear:assembleDebug :face:assembleDebug` (JDK 17, Android SDK 35).
 Install the watch app first, then the face, then pick **Tommy** under "Add watch face" on the watch.
+
+## Agent (Claude Code in a sandbox)
+
+The **Agent** tab runs Claude Code inside a small Linux that lives in Tommy's private storage, and wakes it on a schedule to manage notifications.
+
+- **Sandbox** (`agent/Sandbox.kt`): Alpine Linux started with `proot`, no root. Android only lets an app execute files from its native library directory, so `proot` and its loader ship as `libproot.so` / `libproot_loader.so`; programs inside the sandbox are mapped by that loader. Setup unpacks the bundled Alpine rootfs, then installs Node.js and Claude Code from the network (about 600 MB on disk).
+- **Bridge** (`agent/McpServer.kt`, `agent/AgentTools.kt`): a Model Context Protocol server on `127.0.0.1`, random port, with a token that lives for one run. Tools: `get_notifications`, `get_history`, `dismiss`, `snooze`, `notify_user`, `get_settings`, `set_app_mode`, `add_text_rule`, `remove_text_rule`, `set_quiet_hours`, `get_actions`, `complete_action`, and `reply` (only when the toggle is on). Verification codes are replaced before any text leaves the app.
+- **Runs** (`agent/Agent.kt`): WorkManager wakes it every 15 min to 8 h. A run is skipped when nothing new arrived. Claude Code runs headless in `--restricted` mode (no shell, no web fetch, file tools confined to its folder) and may only call Tommy's tools.
+- **Sign-in**: paste a token from `claude setup-token` (or an Anthropic API key) in the Agent tab. It is stored in the app's private preferences.
+- **Workspace** (`files/agent/workspace`, `/root/tommy` inside):
+  - `memory/` what the agent has learned about you; never cleaned up
+  - `history/YYYY-MM-DD/notifications.jsonl` every notification Tommy saw that day
+  - `history/YYYY-MM-DD/runs/HHmm.md` one file per run: summary and every change it made
+  - `reports/` longer notes
+  - A weekly job deletes history days older than the retention set in the tab (2 to 12 weeks).
+
+Bundled third-party binaries, unmodified, from the Termux package repository: `proot` 5.1.107 (GPL-2.0), `libtalloc` 2.5.0 (LGPL-3.0), `libandroid-shmem` 0.7 (BSD-3-Clause); and the Alpine Linux 3.24.4 aarch64 mini root filesystem.
+
+Debug builds: `adb shell am broadcast -n com.pulse.card/.DebugReceiver -a com.pulse.card.DEBUG_BOX_INSTALL` (also `DEBUG_BOX_EXEC -e cmd "…"`, `DEBUG_AGENT_MCP`, `DEBUG_AGENT_RUN`).

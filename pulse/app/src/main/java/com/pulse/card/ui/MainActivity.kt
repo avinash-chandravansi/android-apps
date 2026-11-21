@@ -46,6 +46,7 @@ enum class Tab(val label: String, val icon: ImageVector, val outlined: ImageVect
     Inbox("Inbox", Icons.Filled.Inbox, Icons.Outlined.Inbox),
     Actions("Actions", Icons.Filled.CheckCircle, Icons.Outlined.CheckCircle),
     Widget("Widget", Icons.Filled.Widgets, Icons.Outlined.Widgets),
+    Agent("Agent", Icons.Filled.SmartToy, Icons.Outlined.SmartToy),
     Settings("Settings", Icons.Filled.Settings, Icons.Outlined.Settings),
 }
 
@@ -57,7 +58,7 @@ private fun Root(tabRequest: MutableState<String?>, vm: MainViewModel = viewMode
     val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33) askNotif.launch(Manifest.permission.POST_NOTIFICATIONS); vm.loadInstalled() }
     LaunchedEffect(tabRequest.value) {
-        when (tabRequest.value) { "inbox" -> tab = Tab.Inbox; "actions" -> tab = Tab.Actions; "widget" -> tab = Tab.Widget }
+        when (tabRequest.value) { "inbox" -> tab = Tab.Inbox; "actions" -> tab = Tab.Actions; "widget" -> tab = Tab.Widget; "agent" -> tab = Tab.Agent }
         tabRequest.value = null
     }
 
@@ -69,7 +70,7 @@ private fun Root(tabRequest: MutableState<String?>, vm: MainViewModel = viewMode
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(
-                        selected = tab == t, onClick = { tab = t }, label = { Text(t.label) },
+                        selected = tab == t, onClick = { tab = t }, label = { Text(t.label, maxLines = 1, softWrap = false) },
                         icon = {
                             val ic = if (tab == t) t.icon else t.outlined
                             if (t == Tab.Actions && pending > 0) BadgedBox({ Badge { Text("$pending") } }) { Icon(ic, null) } else Icon(ic, null)
@@ -85,6 +86,7 @@ private fun Root(tabRequest: MutableState<String?>, vm: MainViewModel = viewMode
                 Tab.Inbox -> InboxScreen(vm)
                 Tab.Actions -> ActionsScreen(vm)
                 Tab.Widget -> WidgetScreen()
+                Tab.Agent -> com.pulse.card.agent.AgentScreen()
                 Tab.Settings -> SettingsScreen(vm)
             }
         }

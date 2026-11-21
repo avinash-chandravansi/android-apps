@@ -137,5 +137,10 @@ class Listener : NotificationListenerService() {
         }
     }
 
+    /** For the agent: remove a notification from the shade. */
+    fun agentDismiss(key: String): Boolean = runCatching { cancelNotification(key) }.isSuccess
+    /** For the agent: hide a notification and bring it back later. */
+    fun agentSnooze(key: String, ms: Long): Boolean = runCatching { snoozeNotification(key, ms) }.isSuccess
+
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 }
