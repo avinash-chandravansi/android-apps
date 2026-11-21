@@ -57,7 +57,12 @@ object Slides {
             .distinctBy { it.title to it.text }   // same text twice (re-posted or mirrored notifications) shows once
             .take(if (s.show == com.pulse.card.data.Show.ALL) MAX - 2 else MAX - 4)
         val music = items.firstOrNull { it.kind == Kind.MEDIA }?.let { media(ctx, it) }
-        val out = (agentAlerts(ctx, now) + main.take(1) + listOfNotNull(music) + main.drop(1)).toMutableList()
+        // The agent's watch cards also show here, unless the card is about a notification this card already shows (same notification,
+        // or the same sender): one missed call is one slide, not two.
+        val shown = items.map { it.key }.toSet(); val senders = items.map { it.title.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val sources = com.pulse.card.agent.AgentPolicy.liveAlerts(now).associate { it.id to it.srcKey }
+        val extra = agentAlerts(ctx, now).filter { a -> sources[a.id].orEmpty() !in shown && a.title.trim().lowercase() !in senders }
+        val out = (extra + main.take(1) + listOfNotNull(music) + main.drop(1)).toMutableList()
 
         if (s.events) nextEvent(ctx, now)?.let { out += it }
         if (s.alarm) nextAlarm(ctx, now)?.let { out += it }
