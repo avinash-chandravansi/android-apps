@@ -48,6 +48,7 @@ object Feed {
     }
 
     fun markMuted(key: String) = items.update { l -> l.map { if (it.key == key) it.copy(muted = true) else it } }
+    fun unmute(keys: Collection<String>) = items.update { l -> l.map { if (it.key in keys) it.copy(muted = false) else it } }
 
     fun upsert(i: FeedItem) = items.update { l -> (listOf(i) + l.filter { it.key != i.key }).take(24) }
 

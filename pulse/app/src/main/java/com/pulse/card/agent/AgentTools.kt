@@ -49,6 +49,7 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
             val known = listener().activeNotifications.orEmpty().associateBy { it.key }
             val done = keys.filter { k -> known[k]?.let { !it.isOngoing && it.packageName != ctx.packageName && it.packageName !in AgentPolicy.protectedApps && listener().agentDismiss(k) } == true }
             done.forEach { k -> did("dismissed ${label(known[k]!!.packageName)}: ${title(known[k]!!.notification).take(40)} (${a.optString("why")})") }
+            runBlocking { done.forEach { k -> app.db.dao().markQuiet(known[k]!!.packageName, title(known[k]!!.notification), "Your agent: " + a.optString("why").ifBlank { "noise" }.take(120)) } }
             "Dismissed ${done.size} of ${keys.size}." + if (done.size < keys.size) " The rest are gone already, ongoing, or from a protected app." else ""
         },
         Tool("snooze", "Hide one notification now and bring it back after some minutes.",
@@ -61,6 +62,28 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
         Tool("notify_user", "Show the user a notification from you: a summary, a reminder, or something they must not miss. Keep it short and never include verification codes.",
             props("title" to str("At most 50 characters."), "text" to str("At most 300 characters."), "urgent" to bool("True also buzzes the phone. This is the phone only; use watch_notify for the watch.")), listOf("title", "text")) { a ->
             notifyUser(a.getString("title").take(60), a.getString("text").take(400), a.optBoolean("urgent")); "Shown."
+        },
+        Tool("summarize", "Write what the phone's card (the home-screen widget) shows for notifications you are leaving in the shade. One entry per notification. This replaces the notification's raw text on the card, so make each line specific: who, what, by when.",
+            props("items" to JSONObject().put("type", "array").put("description", "One per notification.").put("items", JSONObject().put("type", "object").put("properties", props(
+                "key" to str("Key from get_notifications."), "line" to str("At most 110 characters, specific and complete. No verification codes."),
+                "next_step" to str("One or two words, or empty: Reply, Call back, Pay, Approve, Join, Track..."), "importance" to str("high (the card pulses), normal, or low (keep it off the card)."))).put("required", JSONArray(listOf("key", "line"))))), listOf("items")) { a ->
+            val arr = a.getJSONArray("items"); var n = 0
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i); val item = Feed.items.value.firstOrNull { it.key == o.getString("key") } ?: continue
+                val line = o.getString("line"); if (Sensitive.looksLikeCode(item.title, line) || Sensitive.looksLikeCode(item)) continue
+                AgentNotes.put(ctx, item, line, o.optString("next_step"), when (o.optString("importance").lowercase()) { "high" -> com.pulse.card.feed.Ai.URGENT; "low" -> com.pulse.card.feed.Ai.LOW; else -> com.pulse.card.feed.Ai.NORMAL }); n++
+            }
+            com.pulse.card.widget.PulseWidget.request(ctx)
+            did("summarised $n notification${if (n == 1) "" else "s"} for the card"); "Saved $n of ${arr.length()}." + if (n < arr.length()) " The rest are gone, or contain a verification code." else ""
+        },
+        Tool("alert_phone", "Interrupt the user on the phone about one notification. fullscreen true: a full-screen alert on the lock screen plus a strong buzz, for what cannot wait. fullscreen false: one ordinary buzz. The lock screen shows only the app and your short label (other people can see it); the details are behind the unlock.",
+            props("key" to str("Key from get_notifications."), "label" to str("At most 24 characters, safe for anyone to read: \"Payment failed\", \"Visitor waiting\", \"Boss needs reply\"."), "fullscreen" to bool("True for a full-screen lock-screen alert; false for a single buzz."), "why" to str("Short reason, kept in the run log.")),
+            listOf("key", "label", "fullscreen")) { a ->
+            val item = Feed.items.value.firstOrNull { it.key == a.getString("key") } ?: error("No such notification in the shade.")
+            require(!Sensitive.looksLikeCode(item)) { "Never alert about verification codes." }
+            val label = a.getString("label").take(28)
+            if (a.getBoolean("fullscreen")) com.pulse.card.alert.UrgentAlert.show(ctx, item, label) else com.pulse.card.tommy.service.Alerter.alert(ctx, Priority.IMPORTANT)
+            did("${if (a.getBoolean("fullscreen")) "full-screen alert" else "buzz"} for ${item.app}: $label (${a.optString("why")})"); "Done."
         },
         Tool("get_settings", "Tommy's settings: threshold, always-alert and always-mute apps, the user's protected apps, the user's own text rules, quiet hours, and the rules you have taught so far.", props(), emptyList()) { settings() },
         Tool("set_app_mode", "Make an app always alert, always muted, or back to normal triage.",
@@ -180,6 +203,7 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
     private fun replyAction(n: Notification) = n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }
 
     private fun active() = JSONArray().apply {
+        val bypass = runBlocking { app.settings.current().whitelist }
         listener().activeNotifications.orEmpty().filter { it.packageName != ctx.packageName && !it.isOngoing && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
             .sortedByDescending { it.postTime }.take(60).forEach { sbn ->
                 val t = title(sbn.notification); val x = body(sbn.notification)
@@ -187,6 +211,7 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
                 put(JSONObject().put("key", sbn.key).put("package", sbn.packageName).put("app", label(sbn.packageName)).put("title", safeTitle(t, x))
                     .put("text", safe(t, x)).put("posted", stamp(sbn.postTime)).put("category", sbn.notification.category ?: "")
                     .put("canReply", canReply && replyAction(sbn.notification) != null)
+                    .put("bypass", sbn.packageName in AgentPolicy.protectedApps || sbn.packageName in bypass)
                     .put("buttons", JSONArray(sbn.notification.actions.orEmpty().mapNotNull { a -> a.title?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { if (a.remoteInputs.isNullOrEmpty()) it else "$it (needs text)" } })))
             }
     }

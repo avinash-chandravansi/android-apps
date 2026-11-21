@@ -24,6 +24,8 @@ interface AlertDao {
     @Query("SELECT * FROM alerts WHERE id = :id") suspend fun get(id: Long): AlertEntity?
     @Query("SELECT * FROM alerts WHERE pkg = :pkg AND title = :title ORDER BY time DESC LIMIT 1") suspend fun latestFrom(pkg: String, title: String): AlertEntity?
     @Query("SELECT * FROM alerts WHERE pkg = :pkg ORDER BY time DESC LIMIT 1") suspend fun latestOf(pkg: String): AlertEntity?
+    /** The agent dismissed it as noise: counts as kept quiet, with its reason. */
+    @Query("UPDATE alerts SET passed = 0, source = 'AGENT', reason = :why WHERE id = (SELECT id FROM alerts WHERE pkg = :pkg AND title = :title ORDER BY time DESC LIMIT 1)") suspend fun markQuiet(pkg: String, title: String, why: String)
 
     @Query("SELECT * FROM alerts WHERE archived = :archived ORDER BY time DESC LIMIT 500")
     fun observe(archived: Boolean): Flow<List<AlertEntity>>

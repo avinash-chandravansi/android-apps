@@ -222,11 +222,11 @@ private fun AiGroup(s: Settings, vm: Vm) {
     var show by remember { mutableStateOf(false) }
     var custom by remember(s.aiModel) { mutableStateOf(if (AI_MODELS.none { it.first == s.aiModel }) s.aiModel else "") }
 
-    Group("AI summaries") {
-        Text("Turns each notification into one clear line and a next step. On-device runs only while your screen is off. Gemini API groups new notifications into one request every few minutes, hides low-priority ones and makes urgent ones pulse.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 12.dp))
+    Group("Card summaries") {
+        Text("Your agent (Agent tab) writes the line and the next step on each card when it wakes. Until then a card shows the notification's own text. An on-device model can fill that gap while the screen is off; it never leaves the phone.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            AiEngine.entries.forEachIndexed { i, e -> SegmentedButton(s.engine == e, { vm.update { it.copy(engine = e) } }, SegmentedButtonDefaults.itemShape(i, AiEngine.entries.size)) { Text(e.label) } }
+            val engines = listOf(AiEngine.OFF, AiEngine.LOCAL)
+            engines.forEachIndexed { i, e -> SegmentedButton(s.engine == e, { vm.update { it.copy(engine = e) } }, SegmentedButtonDefaults.itemShape(i, engines.size)) { Text(e.label) } }
         }
 
         if (s.engine == AiEngine.LOCAL) {

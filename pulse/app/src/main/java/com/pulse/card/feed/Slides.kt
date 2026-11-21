@@ -72,13 +72,13 @@ object Slides {
 
     /** Feed items that may become slides, best first. */
     fun candidates(s: Settings, feed: List<FeedItem> = Feed.items.value, now: Long = System.currentTimeMillis()): List<FeedItem> {
-        fun priority(it: FeedItem) = when (learned(it)) { "urgent" -> Ai.URGENT; null -> Ai.cached(it, s)?.priority ?: Ai.NORMAL; else -> Ai.NORMAL }
+        fun priority(it: FeedItem) = when (learned(it)) { "urgent" -> Ai.URGENT; null -> note(it, s)?.priority ?: Ai.NORMAL; else -> Ai.NORMAL }
         return feed.filter { it.pkg !in s.excluded }
             .filter { !(it.muted && s.show == com.pulse.card.data.Show.IMPORTANT) }   // Tommy muted it
             .filter { learned(it) !in setOf("quiet", "mute") }                          // your agent learned this is noise
             .filter { !Sensitive.looksLikeCode(it) }                                    // verification codes never go on the widget or the watch
             .filter { s.show == com.pulse.card.data.Show.ALL || it.kind == Kind.MEDIA || tommyAllows(it) }   // promos, gate logs, chatter: never on the card
-            .filter { !(s.dropLow && s.engine == com.pulse.card.data.AiEngine.CLOUD && priority(it) == Ai.LOW) }   // Gemini says it can wait
+            .filter { com.pulse.card.agent.AgentNotes.get(it)?.priority != Ai.LOW }                // your agent read it: not worth a card
             // No repeats: one slide per chat / sender (the latest), and one per identical text (mirrored or re-posted).
             .sortedByDescending { it.time }
             .distinctBy { if (it.kind == Kind.MEDIA) it.key else "${it.pkg}|${it.title.trim().lowercase()}" }
@@ -96,7 +96,10 @@ object Slides {
     private fun hm(t: Long) = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(t))
     private fun launch(ctx: Context, pkg: String) = ctx.packageManager.getLaunchIntentForPackage(pkg)
 
-    private fun item(ctx: Context, i: FeedItem, s: Settings) = Ai.cached(i, s).let { ai -> Slide(
+    /** What is known about this notification: the agent's note, or an on-device summary if you use one. */
+    private fun note(i: FeedItem, s: Settings): Ai.Result? = com.pulse.card.agent.AgentNotes.get(i) ?: Ai.cached(i, s)
+
+    private fun item(ctx: Context, i: FeedItem, s: Settings) = note(i, s).let { ai -> Slide(
         id = i.key, kind = i.kind.name.lowercase(), eyebrow = i.app + if (i.count > 1 && i.kind == Kind.MESSAGE) " · ${i.count} new" else "", pkg = i.pkg,
         icon = when (i.kind) { Kind.CALL -> R.drawable.ic_call; Kind.EMAIL -> R.drawable.ic_mail; Kind.MESSAGE -> R.drawable.ic_chat; else -> R.drawable.ic_bell },
         time = hm(i.time),
