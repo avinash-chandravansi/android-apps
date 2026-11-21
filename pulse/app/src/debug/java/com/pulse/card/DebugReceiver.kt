@@ -65,6 +65,12 @@ class DebugReceiver : BroadcastReceiver() {
                         listOf(com.pulse.card.agent.AgentPolicy.Btn("Approve", "Approve"), com.pulse.card.agent.AgentPolicy.Btn("Deny", "Deny"))); com.pulse.card.widget.PulseWidget.request(ctx) }
                 }
                 "com.pulse.card.DEBUG_AGENT_LEARN" -> kotlinx.coroutines.runBlocking { Log.i("TommyAgent", "learned: " + com.pulse.card.agent.Agent.learn(ctx)) }
+                // What the widget would show right now: which apps, and whether each slide was written by the agent (no message content).
+                "com.pulse.card.DEBUG_SLIDES" -> {
+                    val st = (ctx as App).prefs.now()
+                    Log.i("TommyAgent", "agent active=${com.pulse.card.agent.Agent.active()}; feed has ${com.pulse.card.feed.Feed.items.value.count { it.active }} live notifications from " + com.pulse.card.feed.Feed.items.value.filter { it.active }.map { it.app }.distinct())
+                    com.pulse.card.feed.Slides.build(ctx, st).forEach { Log.i("TommyAgent", "slide: ${it.kind} | ${it.eyebrow} | by agent=${it.ai || it.emoji != null || it.id.startsWith("agent:")}") }
+                }
                 "com.pulse.card.DEBUG_AGENT_RUN" -> kotlinx.coroutines.runBlocking { Log.i("TommyAgent", "summary: " + com.pulse.card.agent.Agent.run(ctx, force = true)) }
                 "com.pulse.card.DEBUG_RETRIAGE" -> com.pulse.card.feed.Listener.instance?.retriageShade()
                 "com.pulse.card.DEBUG_POCKET_CHECK" -> Log.i("UrgentAlert", "debug pocket check: ${LayingDetector.read(ctx) ?: "no sensor data"}")
