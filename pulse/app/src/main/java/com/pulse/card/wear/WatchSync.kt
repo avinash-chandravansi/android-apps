@@ -55,23 +55,23 @@ object WatchSync {
     private fun png(b: Bitmap) = ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 
     fun pushSlides(c: Context, slides: List<Slide>) {
-        val sig = slides.map { listOf(it.id, it.title, it.text, it.badge, it.time, it.eyebrow, it.colorPkg, it.urgent, it.ai, it.avatar?.generationId) }.hashCode()
+        val sig = slides.map { listOf(it.id, it.title, it.text, it.badge, it.time, it.eyebrow, it.colorPkg, it.urgent, it.ai, it.avatar?.generationId, it.emoji, it.tint, it.vibe, it.wake, it.label) }.hashCode()
         if (sig == sigSlides) return
         sigSlides = sig
         val ctx = c.applicationContext
-        slides.filter { it.urgent && !it.id.startsWith("agent:") }.forEach { com.pulse.card.agent.AgentPolicy.logFlash(ctx, it.id, it.eyebrow.substringBefore(" · "), it.title) }
         scope.launch {
             runCatching {
                 var budget = BUDGET
                 val list = ArrayList<DataMap>()
                 slides.forEach { sl ->
-                    val sc = AppColors.scheme(AppColors.seed(ctx, sl.colorPkg), Look.OLED, true)
+                    val sc = AppColors.scheme(sl.tint ?: AppColors.seed(ctx, sl.colorPkg), Look.OLED, true)
                     val dm = DataMap().apply {
-                        putString("id", sl.id); putString("pkg", sl.pkg.orEmpty()); putString("kind", sl.kind); putString("eyebrow", sl.eyebrow); putString("title", sl.title)
+                        putString("id", sl.id); putString("pkg", if (sl.emoji != null) "" else sl.pkg.orEmpty())
+                        putString("vibe", sl.vibe); putBoolean("wake", sl.wake); putString("label", sl.label); putLong("expires", sl.expires); putString("emoji", sl.emoji.orEmpty()); putString("kind", sl.kind); putString("eyebrow", sl.eyebrow); putString("title", sl.title)
                         putString("text", sl.text.take(220)); putString("badge", sl.badge.orEmpty()); putString("time", sl.time)
                         putBoolean("urgent", sl.urgent); putBoolean("ai", sl.ai)
                         putInt("accent", sc.accent); putInt("fgVar", sc.fgVar); putInt("chip", sc.chip)
-                        val hero = png(Art.hero(ctx, sl, sc, 80))
+                        val hero = png(if (sl.emoji != null) Art.emoji(sl.emoji, 96) else Art.hero(ctx, sl, sc, 80))
                         if (hero.size < budget) { putByteArray("hero", hero); budget -= hero.size }
                     }
                     budget -= 600
@@ -80,7 +80,7 @@ object WatchSync {
                 put(ctx, SLIDES) { putDataMapArrayList("slides", list) }
             }
         }
-        pushIcons(ctx, slides.map { it.pkg })
+        pushIcons(ctx, slides.filter { it.emoji == null }.map { it.pkg })
     }
 
     /**

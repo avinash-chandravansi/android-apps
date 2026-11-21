@@ -34,6 +34,8 @@ data class Slide(
     val colorPkg: String? = pkg,  // whose icon colour paints this slide (null = wallpaper)
     val ai: Boolean = false,      // text rewritten by AI (on-device or Gemini API)
     val urgent: Boolean = false,  // Gemini rated it urgent: the card pulses
+    // Cards the agent composed for the watch: its own icon (an emoji), colour, vibration and the masked label for the watch face.
+    val emoji: String? = null, val tint: Int? = null, val vibe: String = "", val wake: Boolean = false, val label: String = "", val expires: Long = 0,
 ) {
     /** Big image is a person / album art, so the small app icon in the header adds context. */
     val heroIsPerson get() = avatar != null || kind == "message" || kind == "call"
@@ -109,9 +111,14 @@ object Slides {
 
     /** Alerts the agent raised itself: urgent cards, so they flash the watch like any other urgent item. */
     private fun agentAlerts(ctx: Context, now: Long) = com.pulse.card.agent.AgentPolicy.liveAlerts(now).filter { it.id !in Feed.hidden.value }.map { a ->
-        Slide(a.id, "alert", "Tommy agent", ctx.packageName, R.drawable.ic_bell, hm(a.time), a.title, a.text, "Agent", null,
-            fallback = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName), urgent = true)
+        val app = a.icon.removePrefix("app:").takeIf { a.icon.startsWith("app:") && runCatching { ctx.packageManager.getApplicationInfo(it, 0) }.isSuccess }
+        Slide(a.id, "alert", if (a.source == "agent") "Tommy agent" else a.source, app ?: ctx.packageName, R.drawable.ic_bell, hm(a.time), a.title, a.text, a.label, null,
+            fallback = ctx.packageManager.getLaunchIntentForPackage(app ?: ctx.packageName), urgent = a.wake,
+            emoji = if (app == null) a.icon.removePrefix("app:").ifBlank { "🔔" } else null, tint = com.pulse.card.agent.AgentPolicy.colorOf(a.color), vibe = a.vibe, wake = a.wake, label = a.label, expires = a.expires)
     }
+
+    /** What the watch gets: only the cards the agent composed (or its urgent rules fired). Nothing else reaches the wrist. */
+    fun watch(ctx: Context, now: Long = System.currentTimeMillis()): List<Slide> = agentAlerts(ctx, now).asReversed()
 
     private fun media(ctx: Context, i: FeedItem) = Slide(i.key, "media", i.app, i.pkg, R.drawable.ic_music, "", i.title, i.text.ifBlank { "Now playing" },
         "Now playing", i.avatar, round = false, intent = i.intent, fallback = launch(ctx, i.pkg))

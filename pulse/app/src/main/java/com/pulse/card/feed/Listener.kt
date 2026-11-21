@@ -98,6 +98,12 @@ class Listener : NotificationListenerService() {
             if (s.paused) return@launch
             val d = app.pipeline.classify(inc)
             if (d.passed && d.priority == com.pulse.card.tommy.data.Priority.URGENT) CloudBatch.kick(this@Listener, fast = true)   // let Gemini confirm it now
+            // The watch: only the agent reaches it. One of its urgent rules matched -> its card goes out now; otherwise, if this looks urgent, wake the agent to decide.
+            if (d.passed && d.priority == com.pulse.card.tommy.data.Priority.URGENT && !update && !com.pulse.card.feed.Sensitive.looksLikeCode(title, text)) {
+                val rule = com.pulse.card.agent.AgentPolicy.match(pkg, title, text)
+                if (rule != null && rule.level == "urgent") { com.pulse.card.agent.AgentPolicy.fire(this@Listener, key, rule, inc.appName, title, text); PulseWidget.request(this@Listener) }
+                else if (rule == null) com.pulse.card.agent.Agent.wakeForUrgent(this@Listener, inc.appName, title)
+            }
             // Tommy decides what buzzes: only what passed, not follow-ups/repeats, and not updates of a notification that asked to alert once.
             if (s.takeOverAlerts && d.passed && d.buzz && !(update && alertOnce)) com.pulse.card.tommy.service.Alerter.alert(this@Listener, d.priority, inc.sysImportance)
             if (!d.passed) {

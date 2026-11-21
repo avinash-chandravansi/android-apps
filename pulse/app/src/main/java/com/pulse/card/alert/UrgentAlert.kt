@@ -37,6 +37,9 @@ object UrgentAlert {
     /** Called (on a background thread) for each notification Gemini just rated urgent. */
     fun onUrgent(c: Context, item: FeedItem) {
         val ctx = c.applicationContext
+        // Gemini rated it urgent and the agent has no rule for it: wake the agent so it can decide whether the watch should hear about it.
+        if (item.active && System.currentTimeMillis() - item.time < 3 * 60_000L && com.pulse.card.agent.AgentPolicy.match(item.pkg, item.title, item.text) == null && !com.pulse.card.feed.Sensitive.looksLikeCode(item))
+            com.pulse.card.agent.Agent.wakeForUrgent(ctx, item.app, item.title)
         if (!(ctx as App).prefs.now().lockAlert) return
         com.pulse.card.agent.AgentPolicy.match(item.pkg, item.title, item.text)?.let { if (it.level != "urgent") { Log.i(TAG, "skip ${item.app}: your agent learned this is not urgent"); return } }
         // Only fresh notifications (not old ones re-read after a restart), and each at most once.

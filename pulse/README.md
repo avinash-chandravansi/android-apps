@@ -74,7 +74,7 @@ Install the watch app first, then the face, then pick **Tommy** under "Add watch
 The **Agent** tab runs Claude Code inside a small Linux that lives in Tommy's private storage, and wakes it on a schedule to manage notifications.
 
 - **Sandbox** (`agent/Sandbox.kt`): Alpine Linux started with `proot`, no root. Android only lets an app execute files from its native library directory, so `proot` and its loader ship as `libproot.so` / `libproot_loader.so`; programs inside the sandbox are mapped by that loader. Setup unpacks the bundled Alpine rootfs, then installs Node.js and Claude Code from the network (about 600 MB on disk).
-- **Bridge** (`agent/McpServer.kt`, `agent/AgentTools.kt`): a Model Context Protocol server on `127.0.0.1`, random port, with a token that lives for one run. Tools: `get_notifications`, `get_history`, `get_watch_alerts`, `dismiss`, `snooze`, `notify_user` (urgent also flashes the watch), `get_settings`, `set_app_mode`, `set_rule`, `remove_rule`, `set_quiet_hours`, `get_actions`, `complete_action`, and `reply` (only when the toggle is on). Verification codes are replaced before any text leaves the app.
+- **Bridge** (`agent/McpServer.kt`, `agent/AgentTools.kt`): a Model Context Protocol server on `127.0.0.1`, random port, with a token that lives for one run. Tools: `get_notifications`, `get_history`, `get_watch_alerts`, `dismiss`, `snooze`, `notify_user` (phone), `watch_notify` / `watch_clear` (watch), `get_settings`, `set_app_mode`, `set_rule`, `remove_rule`, `set_quiet_hours`, `get_actions`, `complete_action`, and `reply` (only when the toggle is on). Verification codes are replaced before any text leaves the app.
 - **Learned rules** (`agent/AgentPolicy.kt`): the agent only wakes now and then, so it teaches Tommy rules (one app, optional text pattern, level `urgent` / `normal` / `quiet` / `mute`) that Tommy applies the moment a notification arrives: in triage, on the card, on the watch and on the lock-screen alert. Rules are listed in the Agent tab and can be removed there.
 - **Protected apps**: Outlook and Teams by default, editable in the tab. No learned rule applies to them and the agent cannot dismiss, snooze or mute them.
 - **Your instructions**: `memory/instructions.md`, edited in the tab; the agent reads it first and may not change it. Its own notes go to `memory/about-me.md` and `memory/patterns.md`.
@@ -90,3 +90,11 @@ The **Agent** tab runs Claude Code inside a small Linux that lives in Tommy's pr
 Bundled third-party binaries, unmodified, from the Termux package repository: `proot` 5.1.107 (GPL-2.0), `libtalloc` 2.5.0 (LGPL-3.0), `libandroid-shmem` 0.7 (BSD-3-Clause); and the Alpine Linux 3.24.4 aarch64 mini root filesystem.
 
 Debug builds: `adb shell am broadcast -n com.pulse.card/.DebugReceiver -a com.pulse.card.DEBUG_BOX_INSTALL` (also `DEBUG_BOX_EXEC -e cmd "…"`, `DEBUG_AGENT_MCP`, `DEBUG_AGENT_RUN`, `DEBUG_AGENT_ALERT`).
+
+### The watch only hears from the agent
+
+Nothing reaches the watch unless the agent sends it. `watch_notify` composes a card: title and text (shown after a tap), a short public label for the watch face, an icon (any emoji, or `app:<package>`), a colour, a vibration pattern (`none`, `tap`, `double`, `triple`, `long`, `heartbeat`, `alarm`) and whether it wakes the screen. The phone renders the emoji and sends the card over the Data Layer; the watch plays the pattern once and shows a full-page popup only for `wake` cards.
+
+The agent runs on a schedule, so two things keep the wrist timely: an `urgent` rule carries its own card look and fires the instant a matching notification arrives, and anything else Tommy or Gemini flags as urgent wakes the agent early (at most once every 4 minutes) to decide.
+
+Watch screens can be rendered without a watch: `gradle :wear:recordPaparazziDebug`.

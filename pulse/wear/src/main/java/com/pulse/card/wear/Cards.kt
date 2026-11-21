@@ -39,7 +39,7 @@ object Cards {
     const val SLOTS = 3
     private const val RGB_MAX = 16777215f
 
-    class Card(val id: String, val pkg: String, val title: String, val text: String, val rgb: Int, val urgent: Boolean)
+    class Card(val id: String, val pkg: String, val title: String, val text: String, val rgb: Int, val urgent: Boolean, val picture: Bitmap? = null)
     /** [cards] always has 3 entries when something is waiting (repeating if there are fewer), so the face can rotate on a fixed 24 s cycle; [count] is the real number. */
     class CardSet(val cards: List<Card>, val pinned: Boolean, val count: Int)
 
@@ -49,7 +49,7 @@ object Cards {
     }
 
     /** "New message", or "3 messages" when the app reported a count (the count is not private). */
-    fun maskedLabel(s: WSlide) = labelWithCount(s)
+    fun maskedLabel(s: WSlide) = s.label.ifBlank { labelWithCount(s) }
 
     private fun labelWithCount(s: WSlide): String {
         val n = Regex("· (\\d+) new").find(s.eyebrow)?.groupValues?.get(1)?.toIntOrNull()
@@ -58,9 +58,9 @@ object Cards {
 
     /** Urgent (not snoozed) slides take over the face; otherwise up to three slides take turns. */
     fun compute(c: Context): CardSet {
-        val slides = Store.state.value.slides
+        val slides = Store.state.value.slides.filter { it.live }
         val urgent = slides.firstOrNull { it.urgent && !Snooze.isSnoozed(c, it.id) }
-        fun card(it: WSlide) = Card(it.id, it.pkg, it.eyebrow.substringBefore(" · "), labelWithCount(it), it.accent and 0xFFFFFF, it === urgent)
+        fun card(it: WSlide) = Card(it.id, it.pkg, it.eyebrow.substringBefore(" · "), maskedLabel(it), it.accent and 0xFFFFFF, it === urgent, it.picture)
         if (urgent != null) return CardSet(listOf(card(urgent)), true, 1)
         val chosen = slides.filter { it.kind != "greeting" }.ifEmpty { slides }.take(SLOTS)
         val filled = if (chosen.isEmpty()) emptyList() else List(SLOTS) { card(chosen[it % chosen.size]) }
@@ -95,7 +95,7 @@ object Cards {
     /** The app's real icon (saved ahead of time by the phone), or a coloured letter disc until it arrives. Style PHOTO marks "urgent mode" for the face. */
     fun iconData(c: Context, slot: Int): ComplicationData {
         val set = compute(c); val card = set.cards.getOrNull(slot) ?: return NoDataComplicationData()
-        val bmp = Icons.get(card.pkg) ?: letterDisc(card)
+        val bmp = Icons.get(card.pkg) ?: card.picture ?: letterDisc(card)       // an app's icon, else the emoji the agent chose
         return SmallImageComplicationData.Builder(
             SmallImage.Builder(Icon.createWithBitmap(bmp), if (set.pinned) SmallImageType.PHOTO else SmallImageType.ICON).build(),
             PlainComplicationText.Builder("Tommy").build())

@@ -16,14 +16,29 @@ import java.util.concurrent.ConcurrentHashMap
  * Protected apps (your work apps) are never touched: no rule applies to them and the agent cannot dismiss, snooze or mute them.
  */
 object AgentPolicy {
-    data class Rule(val pkg: String, val pattern: String, val level: String, val note: String, val time: Long)
-    data class Alert(val id: String, val title: String, val text: String, val time: Long)
+    /** [icon], [color], [vibe], [label]: how the watch card looks and feels when an urgent rule fires (blank = defaults). */
+    data class Rule(val pkg: String, val pattern: String, val level: String, val note: String, val time: Long,
+                    val icon: String = "", val color: String = "", val vibe: String = "", val label: String = "")
+    /**
+     * A card on the watch. Everything about it is the agent's choice: [icon] is an emoji or "app:<package>" for that app's icon,
+     * [color] and [vibe] are names from [COLORS] and [VIBES], [wake] lights the screen with a full-page popup,
+     * [label] is the short, non-private line the watch face shows (the title and text only appear after a tap).
+     */
+    data class Alert(val id: String, val title: String, val text: String, val time: Long, val icon: String = "🔔", val color: String = "blue",
+                     val vibe: String = "triple", val wake: Boolean = true, val label: String = "Alert", val keepMin: Int = 120, val source: String = "agent") {
+        val expires get() = time + keepMin * 60_000L
+    }
     data class Flash(val app: String, val title: String, val time: Long)
 
     val LEVELS = setOf("urgent", "normal", "quiet", "mute")
+    val COLORS = linkedMapOf("red" to 0xFFFF5A5F.toInt(), "orange" to 0xFFFF9F43.toInt(), "amber" to 0xFFFFD166.toInt(), "green" to 0xFF4ADE80.toInt(), "teal" to 0xFF2DD4BF.toInt(),
+        "blue" to 0xFF60A5FA.toInt(), "purple" to 0xFFA78BFA.toInt(), "pink" to 0xFFF472B6.toInt(), "white" to 0xFFE5E7EB.toInt())
+    /** none: silent · tap: one short buzz · double: two · triple: three firm buzzes and a long one · long: one long buzz · heartbeat: soft pairs · alarm: insistent, for emergencies. */
+    val VIBES = setOf("none", "tap", "double", "triple", "long", "heartbeat", "alarm")
+    fun colorOf(name: String) = COLORS[name.lowercase()] ?: COLORS.getValue("blue")
     val DEFAULT_PROTECTED = setOf("com.microsoft.office.outlook", "com.microsoft.teams")
     private const val MAX_RULES = 80
-    private const val ALERT_LIFE_MS = 2 * 3600_000L
+    private const val MAX_CARDS = 6
 
     @Volatile var rules: List<Rule> = emptyList(); private set
     @Volatile var protectedApps: Set<String> = DEFAULT_PROTECTED; private set
@@ -37,14 +52,16 @@ object AgentPolicy {
 
     fun load(c: Context) {
         val p = sp(c)
-        rules = runCatching { JSONArray(p.getString("rules", "[]")).let { a -> List(a.length()) { a.getJSONObject(it).run { Rule(getString("pkg"), optString("pattern"), getString("level"), optString("note"), optLong("time")) } } } }.getOrDefault(emptyList())
+        rules = runCatching { JSONArray(p.getString("rules", "[]")).let { a -> List(a.length()) { a.getJSONObject(it).run { Rule(getString("pkg"), optString("pattern"), getString("level"), optString("note"), optLong("time"), optString("icon"), optString("color"), optString("vibe"), optString("label")) } } } }.getOrDefault(emptyList())
+        alerts = runCatching { JSONArray(p.getString("cards", "[]")).let { a -> List(a.length()) { a.getJSONObject(it).run { Alert(getString("id"), getString("title"), getString("text"), getLong("time"), getString("icon"), getString("color"), getString("vibe"), getBoolean("wake"), getString("label"), getInt("keep"), optString("source", "agent")) } } } }.getOrDefault(emptyList())
         protectedApps = p.getStringSet("protected", null)?.toSet() ?: DEFAULT_PROTECTED
         flashes = runCatching { JSONArray(p.getString("flashes", "[]")).let { a -> List(a.length()) { a.getJSONObject(it).run { Flash(getString("app"), getString("title"), getLong("time")) } } } }.getOrDefault(emptyList())
         version.value++
     }
 
     private fun save(c: Context) {
-        sp(c).edit().putString("rules", JSONArray().apply { rules.forEach { put(JSONObject().put("pkg", it.pkg).put("pattern", it.pattern).put("level", it.level).put("note", it.note).put("time", it.time)) } }.toString())
+        sp(c).edit().putString("rules", JSONArray().apply { rules.forEach { put(JSONObject().put("pkg", it.pkg).put("pattern", it.pattern).put("level", it.level).put("note", it.note).put("time", it.time).put("icon", it.icon).put("color", it.color).put("vibe", it.vibe).put("label", it.label)) } }.toString())
+            .putString("cards", JSONArray().apply { alerts.forEach { put(JSONObject().put("id", it.id).put("title", it.title).put("text", it.text).put("time", it.time).put("icon", it.icon).put("color", it.color).put("vibe", it.vibe).put("wake", it.wake).put("label", it.label).put("keep", it.keepMin).put("source", it.source)) } }.toString())
             .putStringSet("protected", protectedApps)
             .putString("flashes", JSONArray().apply { flashes.forEach { put(JSONObject().put("app", it.app).put("title", it.title).put("time", it.time)) } }.toString()).apply()
         version.value++
@@ -57,7 +74,9 @@ object AgentPolicy {
         return rules.firstOrNull { r -> r.pkg == pkg && (r.pattern.isEmpty() || runCatching { compiled.getOrPut(r.pattern) { Regex(r.pattern) }.containsMatchIn(body) }.getOrDefault(false)) }
     }
 
-    fun setRule(c: Context, pkg: String, pattern: String, level: String, note: String) {
+    fun setRule(c: Context, pkg: String, pattern: String, level: String, note: String, icon: String = "", color: String = "", vibe: String = "", label: String = "") {
+        require(color.isEmpty() || color.lowercase() in COLORS) { "color must be one of ${COLORS.keys}" }
+        require(vibe.isEmpty() || vibe.lowercase() in VIBES) { "vibration must be one of $VIBES" }
         require(level in LEVELS) { "level must be one of $LEVELS" }
         require(pkg !in protectedApps) { "That app is protected by the user. Leave it alone." }
         require(pkg != c.packageName && runCatching { c.packageManager.getApplicationInfo(pkg, 0) }.isSuccess) { "No such app installed." }
@@ -66,7 +85,7 @@ object AgentPolicy {
         val rest = rules.filter { !(it.pkg == pkg && it.pattern == pattern) }
         require(rest.size < MAX_RULES) { "Too many rules; remove some first." }
         // Specific patterns are checked before an app-wide rule.
-        rules = (rest + Rule(pkg, pattern, level, note.take(200), System.currentTimeMillis())).sortedBy { it.pattern.isEmpty() }
+        rules = (rest + Rule(pkg, pattern, level, note.take(200), System.currentTimeMillis(), icon.take(40), color.lowercase(), vibe.lowercase(), label.take(24))).sortedBy { it.pattern.isEmpty() }
         save(c)
     }
 
@@ -82,20 +101,27 @@ object AgentPolicy {
         save(c)
     }
 
-    /** The agent wants your attention now: shows as an urgent card, which flashes and buzzes the watch. */
-    fun raise(title: String, text: String): Alert {
+    /** Put a card on the watch. Returns it; the caller asks the widget to refresh, which sends it. */
+    fun raise(c: Context, title: String, text: String, icon: String = "🔔", color: String = "blue", vibe: String = "triple", wake: Boolean = true,
+              label: String = "Alert", keepMin: Int = 120, source: String = "agent"): Alert {
+        require(color.lowercase() in COLORS) { "color must be one of ${COLORS.keys}" }
+        require(vibe.lowercase() in VIBES) { "vibration must be one of $VIBES" }
         val now = System.currentTimeMillis()
-        val a = Alert("agent:$now", title, text, now)
-        alerts = (alerts.filter { now - it.time < ALERT_LIFE_MS } + a).takeLast(3)
+        val a = Alert("agent:$now", title.take(60), text.take(300), now, icon.ifBlank { "🔔" }.take(40), color.lowercase(), vibe.lowercase(), wake, label.ifBlank { "Alert" }.take(24), keepMin.coerceIn(5, 720), source)
+        alerts = (alerts.filter { it.expires > now } + a).takeLast(MAX_CARDS)
+        flashes = (flashes + Flash(if (source == "agent") "Agent" else source, "${a.icon} ${a.title}".take(80), now)).takeLast(60)
+        save(c)
         return a
     }
-    fun liveAlerts(now: Long = System.currentTimeMillis()) = alerts.filter { now - it.time < ALERT_LIFE_MS }
+    fun clearCard(c: Context, id: String): Boolean { val rest = alerts.filter { it.id != id }; if (rest.size == alerts.size) return false; alerts = rest; save(c); return true }
+    fun liveAlerts(now: Long = System.currentTimeMillis()) = alerts.filter { it.expires > now }
 
-    /** Remember what flashed the watch, so the agent can review whether it deserved to. */
-    fun logFlash(c: Context, id: String, app: String, title: String) {
-        if (!flashed.add(id)) return
-        flashes = (flashes + Flash(app, title.take(80), System.currentTimeMillis())).takeLast(60)
-        save(c)
+    /** An urgent rule just matched a notification: show its card on the watch right away, in the look the agent chose for this rule. Once per notification. */
+    fun fire(c: Context, key: String, r: Rule, app: String, title: String, text: String) {
+        if (!flashed.add("rule:$key")) return
+        raise(c, title.ifBlank { app }, text, r.icon.ifBlank { "🔔" }, r.color.ifBlank { "red" }, r.vibe.ifBlank { "triple" }, true, r.label.ifBlank { app }, 60, app)
     }
+
+    /** What reached the watch recently, so the agent can review whether it deserved to. */
     fun recentFlashes(sinceMs: Long) = flashes.filter { it.time >= sinceMs }
 }

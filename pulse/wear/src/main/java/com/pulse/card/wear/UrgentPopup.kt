@@ -75,31 +75,32 @@ class UrgentPopupActivity : ComponentActivity() {
         // Auto-snooze: untouched for 30 s, the popup closes and this item is snoozed for 30 minutes (no glow, no repeat).
         autoSnooze = Runnable { Snooze.set(this, id); android.util.Log.i("TommyWear", "popup auto-snoozed"); done() }
         window.decorView.postDelayed(autoSnooze, AUTO_SNOOZE_MS)
+        val card = Store.state.value.slides.firstOrNull { it.id == id }
         setContent {
-            val breathe by rememberInfiniteTransition(label = "u").animateFloat(0.15f, 0.55f, infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b")
-            val icon = remember(pkg) { Icons.get(pkg)?.asImageBitmap() }
-            Box(Modifier.fillMaxSize().background(Color.Black).background(Brush.radialGradient(listOf(Color.Transparent, accent.copy(alpha = breathe)))), contentAlignment = Alignment.Center) {
+            val breathe by rememberInfiniteTransition(label = "u").animateFloat(0.25f, 1f, infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b")
+            Box(Modifier.fillMaxSize().background(Color.Black).background(Brush.radialGradient(listOf(accent.copy(alpha = 0.10f + 0.16f * breathe), Color.Transparent))), contentAlignment = Alignment.Center) {
+                // The whole bezel breathes in the card's colour.
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    val sw = 5.dp.toPx(); val inset = 4.dp.toPx()
+                    val tl = androidx.compose.ui.geometry.Offset(inset, inset); val sz = androidx.compose.ui.geometry.Size(size.width - 2 * inset, size.height - 2 * inset)
+                    drawArc(accent.copy(alpha = 0.18f * breathe), 0f, 360f, false, tl, sz, style = androidx.compose.ui.graphics.drawscope.Stroke(sw + 8.dp.toPx()))
+                    drawArc(accent.copy(alpha = 0.35f + 0.65f * breathe), 0f, 360f, false, tl, sz, style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+                }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 26.dp)) {
-                    Box(Modifier.size(58.dp).border(3.dp, accent.copy(alpha = 0.5f + breathe / 2), CircleShape).padding(5.dp), contentAlignment = Alignment.Center) {
-                        if (icon != null) Image(icon, null, Modifier.fillMaxSize().clip(CircleShape))
-                        else Box(Modifier.fillMaxSize().clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
-                            BasicText(app.take(1).uppercase(), style = TextStyle(color = Color.Black, fontSize = 22.sp, fontWeight = FontWeight.Bold))
-                        }
+                    if (card != null) CardIcon(card, 62, 0.4f + 0.6f * breathe)
+                    else Box(Modifier.size(62.dp).clip(CircleShape).background(accent.copy(alpha = 0.3f)).border(1.5.dp, accent, CircleShape), contentAlignment = Alignment.Center) {
+                        val icon = remember(pkg) { Icons.get(pkg)?.asImageBitmap() }
+                        if (icon != null) Image(icon, null, Modifier.size(40.dp).clip(CircleShape)) else BasicText(app.take(1).uppercase(), style = type(24, accent, 700))
                     }
-                    Spacer(Modifier.height(8.dp))
-                    BasicText("URGENT", Modifier.clip(RoundedCornerShape(50)).background(accent).padding(horizontal = 10.dp, vertical = 3.dp),
-                        style = TextStyle(color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp))
-                    Spacer(Modifier.height(6.dp))
-                    BasicText(app.uppercase(), style = TextStyle(color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicText(label, style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(9.dp))
+                    // Only the public label here: anyone can see your wrist. The wording is one tap away.
+                    BasicText(label, style = type(19, Color.White, 600, -0.3f, line = 22), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(11.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BasicText("Open", Modifier.clip(RoundedCornerShape(50)).background(accent).clickable {
+                        Pill("Open", accent, Color.Black, bold = true) {
                             startActivity(Intent(this@UrgentPopupActivity, DetailActivity::class.java).putExtra("id", id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); done()
-                        }.padding(horizontal = 16.dp, vertical = 7.dp), style = TextStyle(color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold))
-                        BasicText("Later", Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.14f)).clickable {
-                            Snooze.set(this@UrgentPopupActivity, id); done()
-                        }.padding(horizontal = 16.dp, vertical = 7.dp), style = TextStyle(color = Color.White, fontSize = 13.sp))
+                        }
+                        Pill("Later", Color.White.copy(alpha = 0.14f), Color.White) { Snooze.set(this@UrgentPopupActivity, id); done() }
                     }
                 }
             }

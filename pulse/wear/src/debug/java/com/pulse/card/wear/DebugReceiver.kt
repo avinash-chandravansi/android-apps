@@ -25,10 +25,11 @@ class DebugReceiver : BroadcastReceiver() {
         }
         val urgent = i.action == "com.pulse.card.wear.DEBUG_URGENT"
         val tag = System.currentTimeMillis()     // new ids each time, so every test counts as a fresh urgent item
+        fun card(n: Int, label: String, title: String, text: String, color: Int, vibe: String, wake: Boolean) =
+            slide("dbg-$tag-$n", "", "alert", "TOMMY AGENT", title, text, label, wake, color).apply { putString("label", label); putString("vibe", vibe); putBoolean("wake", wake) }
         val list = arrayListOf(
-            slide("dbg-$tag-1", "com.whatsapp.w4b", "message", "WHATSAPP · 2 new", "Test sender", "This is the private text that the face must never show.", "Reply", urgent, 0xFF4ADE80.toInt()),
-            slide("dbg-$tag-2", "com.instagram.android", "message", "INSTAGRAM", "Someone", "Another private message.", "Reply", false, 0xFFF59E0B.toInt()),
-            slide("dbg-$tag-3", "com.google.android.gm", "email", "GMAIL", "A person", "Private email subject.", "Open", false, 0xFFEF4444.toInt()),
+            card(1, "Visitor at gate", "NoBroker Hood", "Ramesh (delivery) is waiting for your approval at Gate 2.", 0xFFFFD166.toInt(), if (urgent) "triple" else "tap", urgent),
+            card(2, "Call back", "Nani", "Called twice in the last hour. No message.", 0xFFF472B6.toInt(), "none", false),
         )
         Store.frozen = false
         Store.apply("/pulse/slides", DataMap().apply { putDataMapArrayList("slides", list) }, force = true)

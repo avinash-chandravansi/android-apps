@@ -36,7 +36,9 @@ class DebugReceiver : BroadcastReceiver() {
                     mcp.stop()
                 }
                 // An agent-raised alert without running the agent: should flash the watch.
-                "com.pulse.card.DEBUG_AGENT_ALERT" -> { com.pulse.card.agent.AgentPolicy.raise("Test from your agent", "This is what an agent alert looks like."); com.pulse.card.widget.PulseWidget.request(ctx) }
+                "com.pulse.card.DEBUG_AGENT_ALERT" -> { com.pulse.card.agent.AgentPolicy.raise(ctx, i.getStringExtra("title") ?: "Test from your agent", i.getStringExtra("text") ?: "This is what an agent card looks like.",
+                    i.getStringExtra("icon") ?: "🚪", i.getStringExtra("color") ?: "amber", i.getStringExtra("vibe") ?: "double", i.getStringExtra("wake") != "false", i.getStringExtra("label") ?: "Visitor at gate", 30)
+                    com.pulse.card.widget.PulseWidget.request(ctx) }
                 "com.pulse.card.DEBUG_AGENT_RUN" -> kotlinx.coroutines.runBlocking { Log.i("TommyAgent", "summary: " + com.pulse.card.agent.Agent.run(ctx, force = true)) }
                 "com.pulse.card.DEBUG_RETRIAGE" -> com.pulse.card.feed.Listener.instance?.retriageShade()
                 "com.pulse.card.DEBUG_POCKET_CHECK" -> Log.i("UrgentAlert", "debug pocket check: ${LayingDetector.read(ctx) ?: "no sensor data"}")

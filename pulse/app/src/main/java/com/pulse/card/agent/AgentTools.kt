@@ -59,7 +59,7 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
             if (listener().agentSnooze(k, m * 60_000L)) { did("snoozed ${label(sbn.packageName)}: ${title(sbn.notification).take(40)} for $m min (${a.optString("why")})"); "Snoozed for $m minutes." } else "Could not snooze it."
         },
         Tool("notify_user", "Show the user a notification from you: a summary, a reminder, or something they must not miss. Keep it short and never include verification codes.",
-            props("title" to str("At most 50 characters."), "text" to str("At most 300 characters."), "urgent" to bool("True buzzes the phone and flashes and vibrates the watch. Only for things that cannot wait.")), listOf("title", "text")) { a ->
+            props("title" to str("At most 50 characters."), "text" to str("At most 300 characters."), "urgent" to bool("True also buzzes the phone. This is the phone only; use watch_notify for the watch.")), listOf("title", "text")) { a ->
             notifyUser(a.getString("title").take(60), a.getString("text").take(400), a.optBoolean("urgent")); "Shown."
         },
         Tool("get_settings", "Tommy's settings: threshold, always-alert and always-mute apps, the user's protected apps, the user's own text rules, quiet hours, and the rules you have taught so far.", props(), emptyList()) { settings() },
@@ -73,21 +73,44 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
             did("set ${label(pkg)} to $mode (${a.optString("why")})"); "Done."
         },
         Tool("set_rule", "Teach Tommy how loud one kind of notification should be from now on. Applied instantly to every future match, between your runs. " +
-            "Levels: urgent = buzz the phone and flash the watch; normal = arrives as usual but never flashes the watch; quiet = stays in the shade silently, not on the watch; mute = removed from the shade. " +
+            "Levels: urgent = buzz the phone and send a card to the watch the instant it arrives (give the card its look with the watch_ fields); normal = arrives on the phone as usual; quiet = stays in the shade silently; mute = removed from the shade. " +
             "Calling it again for the same package and pattern replaces the rule.",
             props("package" to str("Android package name."), "pattern" to str("Java regular expression matched against title and text; prefix (?i) to ignore case. Empty string = every notification from the app."),
-                "level" to str("urgent, normal, quiet or mute."), "why" to str("One line: what you saw and why this level. Shown to the user.")), listOf("package", "level", "why")) { a ->
+                "level" to str("urgent, normal, quiet or mute."), "why" to str("One line: what you saw and why this level. Shown to the user."),
+                "watch_label" to str("For urgent: the short public label on the watch face, at most 18 characters."), "watch_icon" to str("For urgent: one emoji, or app:<package>."),
+                "watch_color" to str("For urgent: ${AgentPolicy.COLORS.keys.joinToString(", ")}."), "watch_vibration" to str("For urgent: none, tap, double, triple, long, heartbeat or alarm.")), listOf("package", "level", "why")) { a ->
             val pkg = a.getString("package"); val pat = a.optString("pattern"); val level = a.getString("level").lowercase()
             if (pat.isNotEmpty() && level in setOf("quiet", "mute")) require(!Regex(pat).containsMatchIn("hello, are you free to talk?")) { "That pattern is too broad: it matches ordinary messages." }
-            AgentPolicy.setRule(ctx, pkg, pat, level, a.getString("why"))
+            AgentPolicy.setRule(ctx, pkg, pat, level, a.getString("why"), a.optString("watch_icon"), a.optString("watch_color"), a.optString("watch_vibration"), a.optString("watch_label"))
             com.pulse.card.widget.PulseWidget.request(ctx)
             did("rule: ${label(pkg)} ${if (pat.isEmpty()) "(everything)" else "/$pat/"} -> $level (${a.getString("why")})"); "Rule saved."
         },
         Tool("remove_rule", "Remove one of your learned rules.", props("package" to str("Package of the rule."), "pattern" to str("Its exact pattern (empty string for an app-wide rule).")), listOf("package")) { a ->
             if (AgentPolicy.removeRule(ctx, a.getString("package"), a.optString("pattern"))) { com.pulse.card.widget.PulseWidget.request(ctx); did("removed rule for ${label(a.getString("package"))} /${a.optString("pattern")}/"); "Removed." } else "No such rule."
         },
-        Tool("get_watch_alerts", "What flashed and buzzed the user's watch recently (app, title, time). Review these every run: each one interrupted the user, so decide whether it deserved to.",
+        Tool("watch_notify", "Send a card to the user's watch. You are the only thing that can reach the watch, and you design every card: what it says, its icon, its colour, how it vibrates and whether it wakes the screen. " +
+            "Use it only when the user needs to know before they would next look at their phone. Match intensity to importance: a calm heads-up is a tap or no vibration without waking; something that cannot wait wakes the screen with a strong pattern. " +
+            "The watch face shows only the icon and the short label (other people can see the wrist); title and text appear when the user taps. Never include verification codes.",
+            props("title" to str("Who or what, at most 40 characters. Shown after a tap."), "text" to str("The one thing the user needs to know or do, at most 160 characters. Shown after a tap."),
+                "label" to str("At most 18 characters, safe for anyone to read on the wrist: for example \"Visitor at gate\", \"Call back\", \"Payment due\"."),
+                "icon" to str("One emoji that says what this is at a glance (for example 🚪 🧑‍🍳 📞 💸 📦 🗓️ ⚠️ 👨‍👩‍👧), or app:<package> to use that app's icon."),
+                "color" to str("One of: ${AgentPolicy.COLORS.keys.joinToString(", ")}. Red for danger or money at risk, amber for time-sensitive, green for good news, blue or purple for people and plans."),
+                "vibration" to str("One of: none, tap (one short buzz), double, triple (three firm buzzes and a long one), long, heartbeat (soft pairs), alarm (insistent; emergencies only)."),
+                "wake" to bool("True lights the watch and shows a full-screen card. False leaves a quiet card on the watch face."),
+                "keep_minutes" to int("How long the card stays if the user does not open it, 5 to 720. Default 120.")),
+            listOf("title", "text", "label", "icon", "color", "vibration", "wake")) { a ->
+            val title = a.getString("title"); val text = a.getString("text")
+            require(!Sensitive.looksLikeCode(title, text)) { "Never put verification codes on the watch." }
+            val card = AgentPolicy.raise(ctx, title, text, a.getString("icon"), a.getString("color"), a.getString("vibration"), a.getBoolean("wake"), a.getString("label"), a.optInt("keep_minutes", 120))
+            com.pulse.card.widget.PulseWidget.request(ctx)
+            did("watch card ${card.icon} \"${card.label}\" (${card.color}, ${card.vibe}${if (card.wake) ", wake" else ""}): ${card.title}"); "Sent to the watch. Card id: ${card.id}"
+        },
+        Tool("watch_clear", "Remove one of your cards from the watch (for example when it is no longer true).", props("id" to str("Card id from watch_notify or get_watch_alerts.")), listOf("id")) { a ->
+            if (AgentPolicy.clearCard(ctx, a.getString("id"))) { com.pulse.card.widget.PulseWidget.request(ctx); did("cleared watch card ${a.getString("id")}"); "Cleared." } else "No such card."
+        },
+        Tool("get_watch_alerts", "The cards on the watch right now, and everything that reached the watch recently (from you, or from one of your urgent rules firing). Review these every run: each one interrupted the user, so decide whether it deserved to.",
             props("hours" to int("How far back, default 24.")), emptyList()) { a ->
+            "On the watch now: " + JSONArray().apply { AgentPolicy.liveAlerts().forEach { put(JSONObject().put("id", it.id).put("label", it.label).put("title", it.title).put("from", it.source).put("since", stamp(it.time))) } }.toString() + "\nRecent: " +
             JSONArray().apply { AgentPolicy.recentFlashes(System.currentTimeMillis() - a.optInt("hours", 24).coerceIn(1, 168) * 3600_000L).forEach { put(JSONObject().put("app", it.app).put("title", it.title).put("time", stamp(it.time))) } }.toString(1)
         },
         Tool("set_quiet_hours", "Turn quiet hours on or off and set when they run. During quiet hours only urgent notifications alert.",
@@ -168,10 +191,7 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
         nm.notify(5000 + (System.currentTimeMillis() % 1000).toInt(), NotificationCompat.Builder(ctx, if (urgent) "agent_urgent" else "agent")
             .setSmallIcon(com.pulse.card.R.drawable.ic_stat_tommy).setContentTitle(title).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build())
-        if (urgent) {
-            com.pulse.card.tommy.service.Alerter.alert(ctx, Priority.URGENT)
-            AgentPolicy.raise(title, text); com.pulse.card.widget.PulseWidget.request(ctx)      // an urgent card: the watch wakes, flashes and buzzes
-        }
+        if (urgent) com.pulse.card.tommy.service.Alerter.alert(ctx, Priority.URGENT)
         did("notified you${if (urgent) " (urgent)" else ""}: $title")
     }
 

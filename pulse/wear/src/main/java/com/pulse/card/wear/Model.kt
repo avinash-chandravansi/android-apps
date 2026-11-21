@@ -13,7 +13,13 @@ import kotlinx.coroutines.tasks.await
 class WSlide(
     val id: String, val kind: String, val eyebrow: String, val title: String, val text: String, val badge: String, val time: String,
     val urgent: Boolean, val ai: Boolean, val accent: Int, val fgVar: Int, val chip: Int, val hero: ByteArray?, val pkg: String = "",
-)
+    /** Chosen by the agent for this card: vibration pattern, whether it wakes the screen, the public label for the watch face, when it lapses. */
+    val vibe: String = "", val wake: Boolean = false, val label: String = "", val expires: Long = 0,
+) {
+    val live get() = expires == 0L || expires > System.currentTimeMillis()
+    /** The card's picture (the agent's emoji, or an app icon), decoded once. */
+    val picture: android.graphics.Bitmap? by lazy { hero?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } }
+}
 
 /** A Tommy action: a code, delivery, bill, meeting, call-back or follow-up. */
 class WAction(val id: Long, val type: String, val title: String, val detail: String, val app: String, val payload: String)
@@ -44,8 +50,9 @@ object Store {
                 val slides = m.getDataMapArrayList("slides").orEmpty().map { d ->
                     WSlide(d.getString("id").orEmpty(), d.getString("kind").orEmpty(), d.getString("eyebrow").orEmpty(), d.getString("title").orEmpty(),
                         d.getString("text").orEmpty(), d.getString("badge").orEmpty(), d.getString("time").orEmpty(), d.getBoolean("urgent"), d.getBoolean("ai"),
-                        d.getInt("accent"), d.getInt("fgVar"), d.getInt("chip"), d.getByteArray("hero"), d.getString("pkg").orEmpty())
-                }
+                        d.getInt("accent"), d.getInt("fgVar"), d.getInt("chip"), d.getByteArray("hero"), d.getString("pkg").orEmpty(),
+                        d.getString("vibe").orEmpty(), d.getBoolean("wake", d.getBoolean("urgent")), d.getString("label").orEmpty(), d.getLong("expires", 0L))
+                }.filter { it.live }
                 _state.value = _state.value.let { WState(slides, it.actions, it.stats, true) }
             }
             "/pulse/tommy" -> {
