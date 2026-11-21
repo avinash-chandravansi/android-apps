@@ -44,7 +44,7 @@ fun SettingsScreen(vm: MainViewModel) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(Priority.URGENT, Priority.IMPORTANT, Priority.LOW).forEach { p -> FilterChip(s.threshold == p, { vm.update { it.copy(threshold = p) } }, { Text(p.label) }, leadingIcon = { Dot(p.tint) }) }
             }
-            Hint("Below this, alerts are removed from the shade and kept in the inbox.")
+            Hint("Below this, alerts are removed from the shade and kept in Tommy's history.")
             Divider(Modifier.padding(vertical = 8.dp))
             ToggleRow("Tommy decides what buzzes", "Your phone stays quiet; Tommy sounds or vibrates only for what passes, once per chat burst. Calls ring as usual.", s.takeOverAlerts) { v ->
                 vm.update { it.copy(takeOverAlerts = v) }; com.pulse.card.feed.Listener.instance?.applyAlertTakeover(v)
@@ -64,7 +64,7 @@ fun SettingsScreen(vm: MainViewModel) {
         } }
 
         item { Section("Quiet hours") {
-            ToggleRow("Enabled", "Only Urgent rings through; the rest waits in the inbox", s.quietEnabled) { v -> vm.update { it.copy(quietEnabled = v) } }
+            ToggleRow("Enabled", "Only Urgent rings through; the rest waits quietly", s.quietEnabled) { v -> vm.update { it.copy(quietEnabled = v) } }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ timePick = "start" }, enabled = s.quietEnabled) { Text("From ${fmtMinutes(s.quietStart)}") }
                 OutlinedButton({ timePick = "end" }, enabled = s.quietEnabled) { Text("To ${fmtMinutes(s.quietEnd)}") }
@@ -115,7 +115,7 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         item { Section("What Tommy learned") {
-            if (memories.isEmpty()) Hint("Nothing yet. Relabel an alert in the inbox to teach it.")
+            if (memories.isEmpty()) Hint("Nothing yet. Tap a recent alert on Home and relabel it to teach Tommy.")
             memories.take(30).forEach { m ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Dot(m.priority.tint); Spacer(Modifier.width(8.dp))
@@ -153,7 +153,7 @@ fun SettingsScreen(vm: MainViewModel) {
 }
 
 @Composable private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) = Panel(Modifier.fillMaxWidth()) {
-    Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(bottom = 6.dp)); content()
+    Eyebrow(title, Modifier.padding(bottom = 10.dp)); content()
 }
 @Composable fun Hint(t: String) = Text(t, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
 @Composable fun ToggleRow(title: String, sub: String, v: Boolean, on: (Boolean) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {

@@ -38,23 +38,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val week = combine(dao.total(daysAgo(7)), dao.count(daysAgo(7), true), dao.count(daysAgo(7), false)) { t, p, m -> Stats(t, p, m) }.state(Stats())
     val byPriority = dao.byPriority(daysAgo(7)).state(emptyList())
     val topApps = dao.topApps(daysAgo(7), 8).state(emptyList())
-    val latest = dao.latest(6).state(emptyList())
+    val latest = dao.latest(14).state(emptyList())
     val perHour = dao.perHour(daysAgo(7), tz).map { rows -> IntArray(24) { h -> rows.firstOrNull { it.h == h }?.n ?: 0 } }.state(IntArray(24))
     val trend = dao.perDay(daysAgo(7), tz).map { rows ->
         val today = (System.currentTimeMillis() + tz) / 86_400_000
         (today - 6..today).map { d -> rows.firstOrNull { it.day == d }?.let { it.passed to (it.total - it.passed) } ?: (0 to 0) }
     }.state(List(7) { 0 to 0 })
-
-    // Inbox
-    val query = MutableStateFlow("")
-    val archivedOnly = MutableStateFlow(false)
-    val filter = MutableStateFlow<Priority?>(null)
-    val mutedOnly = MutableStateFlow(false)
-    val alerts = archivedOnly.flatMapLatest { dao.observe(it) }
-        .combine(query) { l, q -> if (q.isBlank()) l else l.filter { listOf(it.appName, it.pkg, it.title, it.text).any { f -> f.contains(q, true) } } }
-        .combine(filter) { l, f -> if (f == null) l else l.filter { it.priority == f } }
-        .combine(mutedOnly) { l, m -> if (m) l.filter { !it.passed } else l }
-        .state(emptyList())
 
     // Actions
     val showDone = MutableStateFlow(false)
@@ -72,13 +61,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val nanoStatus = MutableStateFlow("Checking…")
     fun refreshNano() = viewModelScope.launch { nanoStatus.value = a.pipeline.nano.status() }
 
-    fun archive(id: Long, v: Boolean) = viewModelScope.launch { dao.archive(id, v) }
-    fun delete(id: Long) = viewModelScope.launch { dao.delete(id) }
-    fun clearAll() = viewModelScope.launch { dao.clear() }
-    fun snooze(id: Long, minutes: Int) = viewModelScope.launch {
-        val at = System.currentTimeMillis() + minutes * 60_000L
-        dao.snooze(id, at); SnoozeWorker.scheduleAt(a, at)
-    }
     /** Relabel + teach Tommy so the same app/sender gets this priority next time. */
     fun relabel(al: AlertEntity, p: Priority) = viewModelScope.launch {
         dao.setPriority(al.id, p)

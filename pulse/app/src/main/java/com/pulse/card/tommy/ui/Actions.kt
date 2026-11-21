@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,7 +32,7 @@ fun ActionsScreen(vm: MainViewModel) {
     val showDone by vm.showDone.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ScreenTitle("Actions", "Codes, deliveries, payments and meetings pulled out of your notifications") }
+        item { ScreenTitle("Actions", "Pulled out of your notifications so nothing slips") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(!showDone, { vm.showDone.value = false }, { Text("To do") })
@@ -44,7 +45,7 @@ fun ActionsScreen(vm: MainViewModel) {
         val grouped = list.groupBy { it.type }
         ActionType.entries.forEach { t ->
             val items = grouped[t] ?: return@forEach
-            item { Eyebrow(t.label + "s", Modifier.padding(top = 6.dp)) }
+            item { Eyebrow(t.label + "s", Modifier.padding(top = 8.dp, start = 6.dp)) }
             items(items, key = { it.id }) { ActionRow(it, vm, ctx) }
         }
     }
@@ -57,20 +58,23 @@ private fun ActionType.icon() = when (this) {
 
 @Composable
 private fun ActionRow(a: ActionEntity, vm: MainViewModel, ctx: Context) {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(a.done, { vm.setDone(a.id, it) })
-            Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                Text(a.title, fontWeight = FontWeight.Bold, textDecoration = if (a.done) TextDecoration.LineThrough else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(a.detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("${a.appName} · ${fmtTime(a.time)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val tint = when (a.type) { ActionType.OTP -> MaterialTheme.colorScheme.primary; ActionType.PAYMENT -> MaterialTheme.colorScheme.error; ActionType.MEETING, ActionType.CALL -> MaterialTheme.colorScheme.tertiary; else -> MaterialTheme.colorScheme.secondary }
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))) {
+        Row(Modifier.padding(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconDisc(a.type.icon(), if (a.done) MaterialTheme.colorScheme.onSurfaceVariant else tint)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(a.title, fontWeight = FontWeight.SemiBold, textDecoration = if (a.done) TextDecoration.LineThrough else null, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (a.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                if (a.detail.isNotBlank()) Text(a.detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${a.appName} · ${fmtTime(a.time)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f), modifier = Modifier.padding(top = 2.dp))
             }
-            if (a.type == ActionType.OTP && a.payload.isNotEmpty()) IconButton({
+            if (a.type == ActionType.OTP && a.payload.isNotEmpty() && !a.done) IconButton({
                 ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("otp", a.payload))
                 Toast.makeText(ctx, "Code copied", Toast.LENGTH_SHORT).show(); vm.setDone(a.id, true)
             }) { Icon(Icons.Filled.ContentCopy, "Copy code", tint = MaterialTheme.colorScheme.primary) }
-            else Icon(a.type.icon(), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 6.dp))
-            IconButton({ vm.deleteAction(a.id) }) { Icon(Icons.Filled.Close, "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            IconButton({ vm.setDone(a.id, !a.done) }) { Icon(if (a.done) Icons.Filled.CheckCircle else Icons.Outlined.Circle, if (a.done) "Mark as not done" else "Mark as done", tint = if (a.done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (a.done) IconButton({ vm.deleteAction(a.id) }) { Icon(Icons.Filled.Close, "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }

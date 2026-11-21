@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,22 +32,33 @@ fun fmtTime(t: Long): String {
 }
 fun fmtMinutes(m: Int) = String.format(Locale.getDefault(), "%02d:%02d", m / 60, m % 60)
 
+/** A card: softly tinted, generously rounded, with a hairline edge so it reads on true black. */
 @Composable
 fun Panel(modifier: Modifier = Modifier, tonal: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Surface(
-    modifier = modifier, shape = RoundedCornerShape(22.dp),
+    modifier = modifier, shape = RoundedCornerShape(28.dp),
     color = if (tonal) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
-) { Column(Modifier.padding(18.dp), content = content) }
+    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+) { Column(Modifier.padding(20.dp), content = content) }
 
 @Composable
 fun Eyebrow(t: String, modifier: Modifier = Modifier) = Text(
-    t.uppercase(), modifier, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
+    t.uppercase(), modifier, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+    fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.8.sp,
 )
 
 @Composable
-fun ScreenTitle(title: String, subtitle: String? = null) = Column(Modifier.padding(bottom = 4.dp)) {
-    Text(title, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp)
-    if (subtitle != null) Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun ScreenTitle(title: String, subtitle: String? = null) = Column(Modifier.padding(top = 8.dp, bottom = 6.dp)) {
+    Text(title, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
+    if (subtitle != null) Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, modifier = Modifier.padding(top = 2.dp))
+}
+
+/** The app's real icon, or its initial when it is no longer installed. */
+@Composable
+fun AppIcon(pkg: String, name: String, size: Int = 40) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val bmp = androidx.compose.runtime.remember(pkg) { com.pulse.card.feed.Art.appIcon(ctx, pkg, 96)?.let { com.pulse.card.feed.Art.rounded(it, 96) } }
+    if (bmp != null) androidx.compose.foundation.Image(bmp.asImageBitmap(), null, Modifier.size(size.dp))
+    else AppAvatar(name, size)
 }
 
 @Composable
@@ -68,7 +80,7 @@ fun AppAvatar(name: String, size: Int = 40) = Box(
 @Composable
 fun Stat(value: String, label: String, modifier: Modifier = Modifier, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface) =
     Panel(modifier) {
-        Text(value, color = color, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+        Text(value, color = color, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Eyebrow(label)
     }
 
