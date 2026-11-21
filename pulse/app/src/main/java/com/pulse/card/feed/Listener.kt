@@ -55,6 +55,7 @@ class Listener : NotificationListenerService() {
         scope.launch {
             applyAlertTakeover(app.settings.current().takeOverAlerts)
             app.db.dao().prune(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
+            com.pulse.card.tommy.service.ActionCare.tidy(app)
             val s = app.settings.current()
             DigestWorker.schedule(this@Listener, s.digestHours, s.digestEnabled)
         }
@@ -69,6 +70,15 @@ class Listener : NotificationListenerService() {
             scope.launch { if (Ai.cached(it, app.prefs.now())?.priority == Ai.URGENT) com.pulse.card.alert.UrgentAlert.onUrgent(this@Listener, it) }
         }
         triage(sbn, ranking)
+    }
+
+    /** You dealt with it (tapped it, swiped it away, or the app withdrew it because you read it there): its follow-ups are done. */
+    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
+        if (reason == REASON_CLICK || reason == REASON_CANCEL || reason == REASON_CANCEL_ALL || reason == REASON_APP_CANCEL) {
+            val title = sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            if (title.isNotBlank()) scope.launch { app.db.actions().doneFor(sbn.packageName, title); com.pulse.card.wear.WatchSync.pushTommy(this@Listener) }
+        }
+        super.onNotificationRemoved(sbn, rankingMap, reason)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
@@ -120,8 +130,11 @@ class Listener : NotificationListenerService() {
                 pkg = pkg, appName = inc.appName, title = title, text = text, time = now,
                 priority = d.priority, source = d.source, reason = d.reason, passed = d.passed,
             ))
-            if (s.extractActions) ActionExtractor.extract(id, inc, now).forEach { a ->
-                if (a.payload.isEmpty() || app.db.actions().dup(a.type, a.payload, now - 6 * 3600_000L) == 0) app.db.actions().insert(a)
+            if (s.extractActions) {
+                ActionExtractor.extract(id, inc, now).forEach { a ->
+                    if (a.payload.isEmpty() || app.db.actions().dup(a.type, a.payload, now - 6 * 3600_000L) == 0) { app.db.actions().dropOpen(a.type, a.title); app.db.actions().insert(a) }
+                }
+                com.pulse.card.tommy.service.ActionCare.tidy(app)
             }
             com.pulse.card.wear.WatchSync.pushTommy(this@Listener)
         }

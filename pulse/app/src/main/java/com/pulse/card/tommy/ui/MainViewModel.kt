@@ -52,6 +52,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setDone(id: Long, v: Boolean) = viewModelScope.launch { actions.setDone(id, v) }
     fun deleteAction(id: Long) = viewModelScope.launch { actions.delete(id) }
     fun clearDone() = viewModelScope.launch { actions.clearDone() }
+    fun doneAll() = viewModelScope.launch { actions.doneAll() }
+    fun tidyActions() = viewModelScope.launch { com.pulse.card.tommy.service.ActionCare.tidy(a) }
+    /** Tap: go to where you deal with it, and count it as handled. */
+    fun openAction(x: ActionEntity, done: (String) -> Unit) = viewModelScope.launch {
+        val what = com.pulse.card.tommy.service.ActionCare.open(a, x); if (!what.contains("not installed")) actions.setDone(x.id, true); done(what)
+    }
 
     // Memory
     val memories = memory.observe().state(emptyList())

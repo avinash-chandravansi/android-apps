@@ -39,8 +39,9 @@ data class AlertEntity(
     val digested: Boolean = false,
 )
 
-enum class ActionType(val label: String) {
-    OTP("Code"), DELIVERY("Delivery"), PAYMENT("Payment"), MEETING("Meeting"), CALL("Call back"), TODO("Follow up")
+/** [lifeHours]: how long an open item stays relevant; after that it marks itself done. */
+enum class ActionType(val label: String, val lifeHours: Double) {
+    OTP("Code", 0.25), DELIVERY("Delivery", 36.0), PAYMENT("Payment", 120.0), MEETING("Meeting", 6.0), CALL("Call back", 24.0), TODO("Follow up", 24.0)
 }
 
 @Entity(tableName = "actions", indices = [Index("done")])

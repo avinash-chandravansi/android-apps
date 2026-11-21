@@ -39,6 +39,13 @@ class DebugReceiver : BroadcastReceiver() {
                 "com.pulse.card.DEBUG_AGENT_ALERT" -> { com.pulse.card.agent.AgentPolicy.raise(ctx, i.getStringExtra("title") ?: "Test from your agent", i.getStringExtra("text") ?: "This is what an agent card looks like.",
                     i.getStringExtra("icon") ?: "🚪", i.getStringExtra("color") ?: "amber", i.getStringExtra("vibe") ?: "double", i.getStringExtra("wake") != "false", i.getStringExtra("label") ?: "Visitor at gate", 30)
                     com.pulse.card.widget.PulseWidget.request(ctx) }
+                // Actions list: tidy it and log how many are open, by kind (no content).
+                "com.pulse.card.DEBUG_ACTIONS" -> kotlinx.coroutines.runBlocking {
+                    val app = ctx as App; com.pulse.card.tommy.service.ActionCare.tidy(app)
+                    val open = app.db.actions().pendingNow()
+                    Log.i("TommyAgent", "actions open (top 12): ${open.size} " + open.groupBy { it.type }.map { "${it.key}=${it.value.size}" })
+                    i.getStringExtra("open")?.let { t -> open.firstOrNull { it.type.name == t }?.let { Log.i("TommyAgent", "open ${it.type}: " + com.pulse.card.tommy.service.ActionCare.open(ctx, it)) } }
+                }
                 "com.pulse.card.DEBUG_AGENT_RUN" -> kotlinx.coroutines.runBlocking { Log.i("TommyAgent", "summary: " + com.pulse.card.agent.Agent.run(ctx, force = true)) }
                 "com.pulse.card.DEBUG_RETRIAGE" -> com.pulse.card.feed.Listener.instance?.retriageShade()
                 "com.pulse.card.DEBUG_POCKET_CHECK" -> Log.i("UrgentAlert", "debug pocket check: ${LayingDetector.read(ctx) ?: "no sensor data"}")
