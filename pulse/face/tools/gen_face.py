@@ -105,9 +105,18 @@ def card(i):
     out = [f'<Group x="0" y="0" width="450" height="450" alpha="255"><Variant mode="AMBIENT" target="alpha" value="0"/>'
            f'<Group x="0" y="0" width="450" height="450" alpha="0"><Transform target="alpha" value="{a(f"({show(i)})?255:0")}"/>{live}</Group></Group>']
     if i == 0:
-        # Nothing waiting: a hairline ring and two quiet words, so the face still looks finished.
-        calm = (draw('<Arc centerX="225" centerY="225" width="436" height="436" startAngle="0" endAngle="359.9" direction="CLOCKWISE"><Stroke color="#ff2a302d" thickness="3" cap="ROUND"/></Arc>', 0, f"({N}>0)?0:255")
-                + curved(235, 125, "COUNTER_CLOCKWISE", 20, "MEDIUM", "ALL QUIET", transform=f"({N}>0)?0:255", color="#ff5f6f68", spacing="0.3", radius=384))
+        # Nothing waiting. The face keeps the same shape as when a card is showing, in a quiet key: the bezel becomes a battery gauge,
+        # the orb holds a small tick, and the two lines say how the day is going (sent by the watch app: "ALL QUIET" and today's count).
+        quiet = f"({N}>0)?0:255"
+        MINT = "#ff6be3a6"
+        battery = ('<Arc centerX="225" centerY="225" width="436" height="436" startAngle="0" endAngle="1" direction="CLOCKWISE">'
+                   f'<Transform target="endAngle" value="{a("clamp(3.599*[BATTERY_PERCENT],1,359.9)")}"/><Stroke color="{MINT}" thickness="4" cap="ROUND"/></Arc>')
+        calm = (draw('<Arc centerX="225" centerY="225" width="436" height="436" startAngle="0" endAngle="359.9" direction="CLOCKWISE"><Stroke color="#ff262b29" thickness="4" cap="ROUND"/></Arc>', 0, quiet)
+                + draw(battery, 0, f"({N}>0)?0:170")
+                + draw(f'<Ellipse x="{OX - 9}" y="{OY - 9}" width="{OD + 18}" height="{OD + 18}"><Stroke color="{MINT}" thickness="3"/></Ellipse>', 0, f"({N}>0)?0:70")
+                + part_text(92, 294, 262, 28, 24, "BOLD", MINT, '<Upper><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Upper>', alpha=0, transform=quiet, spacing="0.1")
+                + part_text(92, 322, 262, 42, 34, "MEDIUM", "#ffd4d4d8", '<Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template>', alpha=0, transform=quiet, autosize=True)
+                + curved(235, 125, "COUNTER_CLOCKWISE", 19, "MEDIUM", '<Template>BATTERY %s<Parameter expression="[BATTERY_PERCENT]"/></Template>', transform=quiet, color="#ff5f6f68", spacing="0.3", radius=384))
         out.append(f'<Group x="0" y="0" width="450" height="450" alpha="255"><Variant mode="AMBIENT" target="alpha" value="0"/>{calm}</Group>')
         # Always-on: nothing readable; just a coloured dot (or the word URGENT) when something is waiting.
         dot = draw(f'<Ellipse x="{OX + OD // 2 - 9}" y="{OY + OD // 2 - 9}" width="18" height="18">{color_fill()}</Ellipse>', 0, f"({N}>0&&{PIN}==0)?200:0")

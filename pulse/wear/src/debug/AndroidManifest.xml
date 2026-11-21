@@ -6,7 +6,7 @@
             <intent-filter>
                 <action android:name="com.pulse.card.wear.DEBUG_URGENT" />
                 <action android:name="com.pulse.card.wear.DEBUG_NORMAL" />
-                <action android:name="com.pulse.card.wear.DEBUG_RESET" />
+                <action android:name="com.pulse.card.wear.DEBUG_RESET" /><action android:name="com.pulse.card.wear.DEBUG_EMPTY" />
             </intent-filter>
         </receiver>
     </application>

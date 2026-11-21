@@ -70,6 +70,19 @@ object Cards {
     /** The face shows one card, so a tap opens that one. */
     fun currentIndex(set: CardSet, nowMs: Long = System.currentTimeMillis()): Int = if (set.cards.isEmpty()) -1 else 0
 
+    /** One line for the empty face: what Tommy has kept away from you today. */
+    fun quietLine(): String = Store.state.value.stats.let { st -> when { st == null -> "Nothing waiting"; st.muted > 0 -> "${st.muted} kept quiet today"; else -> "Nothing waiting" } }
+
+    private fun openApp(c: Context): PendingIntent = PendingIntent.getActivity(c, 12, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    /** A small tick for the orb when nothing is waiting. */
+    private fun tick(size: Int = 96): Bitmap {
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888); val cv = Canvas(out)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF6BE3A6.toInt(); style = Paint.Style.STROKE; strokeWidth = size * 0.09f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        cv.drawPath(android.graphics.Path().apply { moveTo(size * 0.30f, size * 0.52f); lineTo(size * 0.45f, size * 0.66f); lineTo(size * 0.71f, size * 0.37f) }, p)
+        return out
+    }
+
     fun currentId(c: Context): String? = compute(c).let { s -> currentIndex(s).let { s.cards.getOrNull(it)?.id } }
 
     private fun tap(c: Context): PendingIntent = PendingIntent.getActivity(
@@ -78,6 +91,9 @@ object Cards {
 
     fun data(c: Context, slot: Int): ComplicationData {
         val set = compute(c); val card = set.cards.getOrNull(slot)
+        // Nothing waiting: the face shows how the day is going instead of an empty space.
+        if (card == null && slot == 0) return RangedValueComplicationData.Builder(0x6BE3A6.toFloat(), 0f, RGB_MAX, PlainComplicationText.Builder("Tommy").build())
+            .setTitle(PlainComplicationText.Builder("All quiet").build()).setText(PlainComplicationText.Builder(quietLine()).build()).setTapAction(openApp(c)).build()
         val code = (if (card?.urgent == true) 1 else 0) + (if (set.pinned) 2 else 0) + 4 * set.count
         return RangedValueComplicationData.Builder(
             (card?.rgb ?: 0).toFloat(), -code.toFloat(), RGB_MAX, PlainComplicationText.Builder("Tommy").build())
@@ -89,9 +105,9 @@ object Cards {
 
     /** The app's real icon (saved ahead of time by the phone), or a coloured letter disc until it arrives. Style PHOTO marks "urgent mode" for the face. */
     fun iconData(c: Context, slot: Int): ComplicationData {
-        // Nothing to show: hand the face an empty picture (with "no data" it keeps drawing the last icon).
         val set = compute(c); val card = set.cards.getOrNull(slot) ?: return SmallImageComplicationData.Builder(
-            SmallImage.Builder(Icon.createWithBitmap(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)), SmallImageType.ICON).build(), PlainComplicationText.Builder("Tommy").build()).build()
+            SmallImage.Builder(Icon.createWithBitmap(if (slot == 0) tick() else Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)), SmallImageType.ICON).build(), PlainComplicationText.Builder("Tommy").build())
+            .setTapAction(openApp(c)).build()
         val bmp = card.picture ?: letterDisc(card)       // the picture the agent chose (an emoji or an app icon), sent with the card
         return SmallImageComplicationData.Builder(
             SmallImage.Builder(Icon.createWithBitmap(bmp), if (set.pinned) SmallImageType.PHOTO else SmallImageType.ICON).build(),
@@ -120,11 +136,11 @@ object Cards {
     fun refreshAll(c: Context) {
         val ctx = c.applicationContext
         val set = compute(ctx)
-        val sig = listOf(set.pinned, set.count, set.cards.map { listOf(it.id, it.text, it.rgb, it.urgent) }).hashCode()
+        val sig = listOf(set.pinned, set.count, set.cards.map { listOf(it.id, it.text, it.rgb, it.urgent) }, if (set.cards.isEmpty()) quietLine() else "").hashCode()
         if (sig == lastShown) return
         lastShown = sig
-        listOf(CardProvider0::class.java, CardProvider1::class.java, CardProvider2::class.java,
-            CardIconProvider0::class.java, CardIconProvider1::class.java, CardIconProvider2::class.java).forEach {
+        // The face shows one card, so only its two sources need waking.
+        listOf(CardProvider0::class.java, CardIconProvider0::class.java).forEach {
             runCatching { ComplicationDataSourceUpdateRequester.create(ctx, ComponentName(ctx, it)).requestUpdateAll() }
         }
     }

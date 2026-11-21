@@ -64,6 +64,7 @@ class DebugReceiver : BroadcastReceiver() {
                     if (key != null) { com.pulse.card.agent.AgentPolicy.raise(ctx, "Button test", "Tap Approve: it should press the button on the phone.", "🧪", "teal", "double", true, "Button test", 15, "agent", key,
                         listOf(com.pulse.card.agent.AgentPolicy.Btn("Approve", "Approve"), com.pulse.card.agent.AgentPolicy.Btn("Deny", "Deny"))); com.pulse.card.widget.PulseWidget.request(ctx) }
                 }
+                "com.pulse.card.DEBUG_AGENT_LEARN" -> kotlinx.coroutines.runBlocking { Log.i("TommyAgent", "learned: " + com.pulse.card.agent.Agent.learn(ctx)) }
                 "com.pulse.card.DEBUG_AGENT_RUN" -> kotlinx.coroutines.runBlocking { Log.i("TommyAgent", "summary: " + com.pulse.card.agent.Agent.run(ctx, force = true)) }
                 "com.pulse.card.DEBUG_RETRIAGE" -> com.pulse.card.feed.Listener.instance?.retriageShade()
                 "com.pulse.card.DEBUG_POCKET_CHECK" -> Log.i("UrgentAlert", "debug pocket check: ${LayingDetector.read(ctx) ?: "no sensor data"}")

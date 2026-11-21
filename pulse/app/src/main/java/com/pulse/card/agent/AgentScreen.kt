@@ -99,7 +99,9 @@ fun AgentScreen() {
             ToggleRow("Let it reply to messages", "Off: it can dismiss, snooze, alert you and teach Tommy rules, but never sends anything to other people.", p.canReply) { v -> Agent.update(ctx) { it.copy(canReply = v) } }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ GlobalScope.launch { Agent.run(ctx, force = true) } }, enabled = ready && p.token.isNotBlank() && !running) { Text(if (running) "Running…" else "Run now") }
+                OutlinedButton({ GlobalScope.launch { Agent.learn(ctx) } }, enabled = ready && p.token.isNotBlank() && !running) { Text("Learn from history") }
             }
+            Hint("Learn from history: the agent studies your last 30 days, sender by sender, and writes rules for recurring noise and for what must always get through. Takes a few minutes; uses Sonnet.")
             if (running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             if (p.lastSummary.isNotBlank()) {
                 Eyebrow(if (p.lastRun > 0) "Last run · ${fmtTime(p.lastRun)}" else "Status", Modifier.padding(top = 12.dp))

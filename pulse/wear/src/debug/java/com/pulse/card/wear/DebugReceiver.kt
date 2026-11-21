@@ -23,6 +23,11 @@ class DebugReceiver : BroadcastReceiver() {
             CoroutineScope(Dispatchers.Default).launch { Store.refresh(app); Cards.refreshAll(app) }
             return
         }
+        // Preview the "all quiet" face without touching real cards (DEBUG_RESET brings them back).
+        if (i.action == "com.pulse.card.wear.DEBUG_EMPTY") {
+            Store.frozen = false; Store.apply("/pulse/slides", DataMap().apply { putDataMapArrayList("slides", arrayListOf()) }, force = true); Store.frozen = true
+            Cards.refreshAll(app); return
+        }
         val urgent = i.action == "com.pulse.card.wear.DEBUG_URGENT"
         val tag = System.currentTimeMillis()     // new ids each time, so every test counts as a fresh urgent item
         fun card(n: Int, label: String, title: String, text: String, color: Int, vibe: String, wake: Boolean) =
