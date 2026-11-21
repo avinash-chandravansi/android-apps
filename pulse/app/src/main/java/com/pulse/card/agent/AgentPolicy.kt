@@ -124,6 +124,8 @@ object AgentPolicy {
         return a
     }
     fun clearCard(c: Context, id: String): Boolean { val rest = alerts.filter { it.id != id }; if (rest.size == alerts.size) return false; alerts = rest; save(c); return true }
+    /** You dealt with the notification a card was about: the card has nothing left to say. Returns true if one was removed. */
+    fun clearBySource(c: Context, key: String): Boolean { val rest = alerts.filter { it.srcKey != key }; if (rest.size == alerts.size) return false; alerts = rest; save(c); return true }
     fun liveAlerts(now: Long = System.currentTimeMillis()) = alerts.filter { it.expires > now }
 
     /** An urgent rule just matched a notification: show its card on the watch right away, in the look the agent chose for this rule. Once per notification. */

@@ -89,6 +89,8 @@ class Listener : NotificationListenerService() {
         if (reason == REASON_CLICK || reason == REASON_CANCEL || reason == REASON_CANCEL_ALL || reason == REASON_APP_CANCEL) {
             val title = sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
             if (title.isNotBlank()) scope.launch { app.db.actions().doneFor(sbn.packageName, title); com.pulse.card.wear.WatchSync.pushTommy(this@Listener) }
+            // ...and so is any watch card the agent made about it.
+            if (com.pulse.card.agent.AgentPolicy.clearBySource(this, sbn.key)) PulseWidget.request(this)
         }
         super.onNotificationRemoved(sbn, rankingMap, reason)
     }

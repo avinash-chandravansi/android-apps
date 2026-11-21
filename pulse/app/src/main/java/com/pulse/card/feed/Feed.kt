@@ -52,10 +52,8 @@ object Feed {
 
     fun upsert(i: FeedItem) = items.update { l -> (listOf(i) + l.filter { it.key != i.key }).take(24) }
 
-    /** Dismissed messages stay a while as "recent"; everything else leaves immediately. */
-    fun dismissed(key: String) = items.update { l ->
-        l.mapNotNull { if (it.key != key) it else if (it.kind == Kind.MESSAGE || it.kind == Kind.CALL) it.copy(active = false) else null }
-    }
+    /** You opened it, swiped it away, or read it in its app: it leaves the card at once. Nothing you have dealt with lingers. */
+    fun dismissed(key: String) = items.update { l -> l.filter { it.key != key } }
 
     fun prune() = items.update { l -> l.filter { it.active || System.currentTimeMillis() - it.time < KEEP_DISMISSED_MS } }
 
