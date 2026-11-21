@@ -105,6 +105,7 @@ class Listener : NotificationListenerService() {
                 cancelNotification(key)
             } else if (d.hold) {
                 held.add(key); mutedByTommy.add(key)
+                Feed.markMuted(key); PulseWidget.request(this@Listener)       // not on the widget or the watch until its batch is released
                 runCatching { snoozeNotification(key, untilNextBatch()) }.onFailure { held.remove(key); mutedByTommy.remove(key) }
                 android.util.Log.i("TommyAlert", "held for the next batch: ${inc.appName}")
             }
@@ -117,6 +118,22 @@ class Listener : NotificationListenerService() {
                 if (a.payload.isEmpty() || app.db.actions().dup(a.type, a.payload, now - 6 * 3600_000L) == 0) app.db.actions().insert(a)
             }
             com.pulse.card.wear.WatchSync.pushTommy(this@Listener)
+        }
+    }
+
+    /** Apply the current rules to notifications already in the shade (after a rule change): removes what is now noise. No buzz, no inbox rows. */
+    fun retriageShade() {
+        scope.launch {
+            val now = System.currentTimeMillis()
+            activeNotifications?.filter { it.packageName != packageName && !it.isOngoing }?.forEach { sbn ->
+                val ex = sbn.notification.extras
+                val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+                val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+                val inc = Incoming(sbn.packageName, Feed.appLabel(this@Listener, sbn.packageName), title, text, sbn.notification.category)
+                val d = app.pipeline.classify(inc, now)
+                if (!d.passed) { mutedByTommy.add(sbn.key); Feed.markMuted(sbn.key); cancelNotification(sbn.key); android.util.Log.i("TommyAlert", "retriage removed: ${inc.appName} (${d.reason})") }
+            }
+            PulseWidget.request(this@Listener)
         }
     }
 

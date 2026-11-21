@@ -41,6 +41,10 @@ data class Slide(
 
 object Slides {
     private const val MAX = 10
+    /** Tommy's rules, applied to everything the card and the watch show (also older "Earlier" items, and right after a rule change). */
+    private val tommyRules = com.pulse.card.tommy.classify.RulesClassifier()
+    private fun tommyAllows(i: FeedItem) = tommyRules.classify(com.pulse.card.tommy.classify.Incoming(
+        i.pkg, i.app, i.title, i.text, null, -1, i.kind == Kind.MESSAGE)).priority.rank >= com.pulse.card.tommy.data.Priority.IMPORTANT.rank
 
     fun build(ctx: Context, s: Settings, feed: List<FeedItem> = Feed.items.value, now: Long = System.currentTimeMillis()): List<Slide> {
         val items = candidates(s, feed, now)
@@ -64,6 +68,7 @@ object Slides {
         return feed.filter { it.pkg !in s.excluded }
             .filter { !(it.muted && s.show == com.pulse.card.data.Show.IMPORTANT) }   // Tommy muted it
             .filter { !Sensitive.looksLikeCode(it) }                                    // verification codes never go on the widget or the watch
+            .filter { s.show == com.pulse.card.data.Show.ALL || it.kind == Kind.MEDIA || tommyAllows(it) }   // promos, gate logs, chatter: never on the card
             .filter { !(s.dropLow && s.engine == com.pulse.card.data.AiEngine.CLOUD && priority(it) == Ai.LOW) }   // Gemini says it can wait
             // No repeats: one slide per chat / sender (the latest), and one per identical text (mirrored or re-posted).
             .sortedByDescending { it.time }

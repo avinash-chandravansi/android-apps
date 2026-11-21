@@ -15,6 +15,14 @@ class DebugReceiver : BroadcastReceiver() {
         val ctx = c.applicationContext
         Thread {
             when (i.action) {
+                // Sender flags of current SMS/RCS notifications (no message text): is it a bot, a saved contact, important?
+                "com.pulse.card.DEBUG_SENDERS" -> com.pulse.card.feed.Listener.instance?.activeNotifications?.filter { it.packageName == "com.google.android.apps.messaging" }?.forEach { sbn ->
+                    val ex = sbn.notification.extras
+                    val msgs = (ex.getParcelableArray(android.app.Notification.EXTRA_MESSAGES) as Array<android.os.Parcelable>?)?.let { android.app.Notification.MessagingStyle.Message.getMessagesFromBundleArray(it) }.orEmpty()
+                    val p = msgs.lastOrNull()?.senderPerson
+                    Log.i("UrgentAlert", "sender title=${ex.getCharSequence(android.app.Notification.EXTRA_TITLE)} bot=${p?.isBot} important=${p?.isImportant} uri=${p?.uri?.substringBefore(":")}:… key=${p?.key != null} messages=${msgs.size}")
+                }
+                "com.pulse.card.DEBUG_RETRIAGE" -> com.pulse.card.feed.Listener.instance?.retriageShade()
                 "com.pulse.card.DEBUG_POCKET_CHECK" -> Log.i("UrgentAlert", "debug pocket check: ${LayingDetector.read(ctx) ?: "no sensor data"}")
                 // Remove what shell-posted test notifications left behind: their inbox rows, actions and cached Gemini results.
                 "com.pulse.card.DEBUG_CLEAN_TEST" -> kotlinx.coroutines.runBlocking {

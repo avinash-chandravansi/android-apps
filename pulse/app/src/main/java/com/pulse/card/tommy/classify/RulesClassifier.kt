@@ -45,6 +45,14 @@ class RulesClassifier {
     /** Indian business SMS sender IDs, e.g. AX-HDFCBK-S: -P promotional, -S service, -T transactional, -G government. 37 of your 63 SMS. */
     private val smsApps = setOf("com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms")
     private val businessSender = Regex("""^[A-Z]{2}-[A-Za-z0-9]{3,9}(-[A-Z])?$""")
+    /**
+     * Brand senders in SMS/RCS that do not use an AX-XXXXXX-S style ID (RCS business chats such as "JioDeals", "Jio Value", "JioIndia").
+     * Android marks them as conversations and Google Messages gives no bot or contact flag, so recognise them by name.
+     */
+    private val brandSender = Regex("""(?i)^(jio|airtel|vi\b|vodafone|bsnl|amazon|flipkart|swiggy|zomato|myntra|meesho|ajio|hdfc|icici|sbi|axis|kotak|yes ?bank|idfc|indusind|paytm|phonepe|blinkit|zepto|bigbasket|dominos|kfc|mcdonald|uber|ola\b|rapido|makemytrip|irctc|indigo|tata|reliance|croma|nykaa|lenskart|cred\b|groww|zerodha|upstox|policybazaar|bajaj|lic\b|dmart|jiomart)""")
+    private val brandWords = Regex("""(?i)\b(deals?|offers?|value|india|official|rewards?|store|shop|care|club|news|updates?|promo|sale)\b""")
+    private val camelBrand = Regex("""^[A-Z][a-z]+[A-Z][A-Za-z]+$""")   // "JioDeals", "JioIndia"
+    private val worthIt = Regex("""(?i)\b(debited|credited|transaction|statement|payment due|delivered|arriving|out for delivery|order|booking|ticket|pnr|bill)\b""")
     private val delivered = Regex("""(?i)\b(delivered|has been delivered|was delivered)\b""")
 
     private fun learned(n: Incoming, body: String): Verdict? = when {
@@ -59,6 +67,10 @@ class RulesClassifier {
             arrival.containsMatchIn(body) -> Verdict(Priority.IMPORTANT, "Delivery arriving.", true)
             else -> Verdict(Priority.LOW, "Shopping app offer or status.", true)
         }
+        n.pkg in smsApps && !businessSender.matches(n.title.trim()) &&
+            (brandSender.containsMatchIn(n.title.trim()) || camelBrand.matches(n.title.trim()) || brandWords.containsMatchIn(n.title)) ->
+            if (worthIt.containsMatchIn(body)) Verdict(Priority.IMPORTANT, "Business message (can wait).", true, deferrable = true)
+            else Verdict(Priority.LOW, "Promotion from a business (RCS/SMS).", true)
         n.pkg in smsApps && businessSender.matches(n.title.trim()) ->
             if (n.title.trim().endsWith("-P")) Verdict(Priority.LOW, "Promotional SMS.", true)
             else Verdict(Priority.IMPORTANT, "Business SMS (can wait).", true, deferrable = true)

@@ -20,6 +20,16 @@ class HoldRulesTest {
         v(sms, "Priya", "are you coming tonight?", conversation = true).let { assertEquals(Priority.IMPORTANT, it.priority); assertEquals(false, it.deferrable) }
     }
 
+    @Test fun brandSendersInMessages() {
+        listOf("JioDeals", "Jio Value", "JioIndia", "Airtel Thanks", "Swiggy Offers").forEach { name ->
+            assertEquals(name, Priority.LOW, v(sms, name, "Image", conversation = true).priority)
+        }
+        assertEquals(true, v(sms, "HDFC Bank", "Rs 2,000 debited from your account", conversation = true).deferrable)
+        assertEquals(Priority.IMPORTANT, v(sms, "Jio Value", "Your OTP is 482913").priority)        // codes still get through
+        assertEquals(Priority.IMPORTANT, v(sms, "Rahul Sharma", "Image", conversation = true).priority) // a person's photo is not a promo
+        assertEquals(Priority.IMPORTANT, v(sms, "Mom", "call me when free", conversation = true).priority)
+    }
+
     @Test fun deliveries() {
         assertEquals(true, v("com.whatsapp", "Amazon", "Delivered: Your Amazon package with 1 item").deferrable)
         assertEquals(false, v("com.zeptoconsumerapp", "Zepto", "Our delivery partner has arrived at your door").deferrable)
