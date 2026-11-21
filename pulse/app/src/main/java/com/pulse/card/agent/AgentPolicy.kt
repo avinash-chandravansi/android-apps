@@ -54,6 +54,9 @@ object AgentPolicy {
     private val compiled = ConcurrentHashMap<String, Regex>()
     val version = kotlinx.coroutines.flow.MutableStateFlow(0)
 
+    /** Screenshot tests only: show these rules without touching storage. */
+    @androidx.annotation.VisibleForTesting fun preview(list: List<Rule>) { rules = list; version.value++ }
+
     private fun sp(c: Context) = c.getSharedPreferences("agent_policy", Context.MODE_PRIVATE)
 
     fun load(c: Context) {

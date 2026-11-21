@@ -44,4 +44,19 @@ class UiShots {
             }
         } }
     }
+
+    @Test fun agent() {
+        fun r(pkg: String, pattern: String, level: String, note: String) = com.pulse.card.agent.AgentPolicy.Rule(pkg, pattern, level, note, 0)
+        com.pulse.card.agent.AgentPolicy.preview(listOf(
+            r("WhatsApp", "(?im)^(Carrefour India|Stable Bonds|Goibibo)\$", "mute", "Business accounts in WhatsApp: retail, bonds and travel marketing."),
+            r("WhatsApp", "(?im)^Amazon Pay\$", "quiet", "Recharge-expiry reminders: useful at most, not urgent."),
+            r("NoBroker Hood", "(?i)waiting for (your )?approval", "urgent", "Someone is waiting at the gate; you asked to be told at once."),
+            r("NoBroker Hood", "(?i)has (entered the society|checked out)", "mute", "Gate entered/checked-out messages, 45 sightings."),
+            r("YouTube", "", "mute", "Video recommendations, 100+ sightings, none ever needed."),
+            r("Zepto", "@ ₹\\s?\\d+", "mute", "Product price promos; order status untouched."),
+            r("Instagram", "(?i)liked your comment", "quiet", "Comment likes and replies; DMs untouched.")))
+        listOf("Overview", "Rules", "Setup").forEach { pane -> paparazzi.snapshot("agent_$pane") {
+            TommyTheme { Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = { PillBar(Tab.Agent, 0) {} }) { pad -> Box(Modifier.padding(pad).fillMaxSize()) { com.pulse.card.agent.AgentScreen(pane) } } }
+        } }
+    }
 }
