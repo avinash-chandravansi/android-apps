@@ -89,8 +89,7 @@ class UrgentPopupActivity : ComponentActivity() {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 26.dp)) {
                     if (card != null) CardIcon(card, if (card.buttons.isEmpty()) 62 else 44, 0.4f + 0.6f * breathe)
                     else Box(Modifier.size(62.dp).clip(CircleShape).background(accent.copy(alpha = 0.3f)).border(1.5.dp, accent, CircleShape), contentAlignment = Alignment.Center) {
-                        val icon = remember(pkg) { Icons.get(pkg)?.asImageBitmap() }
-                        if (icon != null) Image(icon, null, Modifier.size(40.dp).clip(CircleShape)) else BasicText(app.take(1).uppercase(), style = type(24, accent, 700))
+                        BasicText(app.take(1).uppercase(), style = type(24, accent, 700))
                     }
                     Spacer(Modifier.height(9.dp))
                     // Only the public label here: anyone can see your wrist. The wording is one tap away.

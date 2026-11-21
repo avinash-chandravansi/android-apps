@@ -22,9 +22,16 @@ NN = f"({N}>0?{N}:1)"
 PIN = f"(floor({C}/2)%2)"
 URG = f"({C}%2)"
 RGB = f"colorRgb(floor({RV}/65536),floor(({RV}%65536)/256),floor({RV}%256))"
-T = "([SECONDS_IN_DAY]+[SECOND_MILLISECOND]-[SECOND])"
-CYC = f"floor(({T}%({DWELL}*3))/{DWELL})"          # fixed 3-step cycle; the phone repeats cards when there are fewer than three
-PULSE = "(0.5+0.5*sin(3.14159265*[SECOND_MILLISECOND]))"      # period 2 s, divides the minute so there is no jump
+# Nothing on this face moves. No expression reads the seconds, so the watch redraws it once a minute (and when a card arrives):
+# that keeps the watch cool, and there is no timer or blink to look jumpy. One card is shown at a time: the newest, or the urgent one.
+CYC = "0"
+# Breathing, for alerts only: a smooth 2 s swell. It lives inside a <Condition>, so the sub-second clock is only read while an alert is
+# showing; a calm card or an empty face reads no seconds at all.
+PULSE = "(0.5+0.5*sin(3.14159265*[SECOND_MILLISECOND]))"
+
+def when(expr, yes, no=""):
+    return (f'<Condition><Expressions><Expression name="c"><![CDATA[{expr}]]></Expression></Expressions>'
+            f'<Compare expression="c">{yes}</Compare><Default>{no}</Default></Condition>')
 ICON_PINNED = "([COMPLICATION.IMAGE_STYLE]==1)"              # the icon slots get no numbers; the phone sets the image style to PHOTO in urgent mode
 
 def show(i):
@@ -74,32 +81,34 @@ OX, OY, OD = 290, 204, 64          # left, top, diameter
 def card(i):
     urgent = f"({PIN}==1&&{URG}==1)"
     parts = []
-    # Whole-screen glow in the app's colour: a soft edge aura always, a strong breathing one when urgent.
-    aura = '<Ellipse x="0" y="0" width="450" height="450"><Fill color="#ffffffff"><RadialGradient centerX="225" centerY="225" radius="225" colors="#00ffffff #ffffffff" positions="0.55 1.0"/></Fill></Ellipse>'
-    parts.append(draw(aura, 40, f"{urgent}?(70+150*{PULSE}):40", tint=True))
+    aura = '<Ellipse x="0" y="0" width="450" height="450"><Fill color="#ffffffff"><RadialGradient centerX="225" centerY="225" radius="225" colors="#00ffffff #00ffffff #ffffffff" positions="0.0 0.62 1.0"/></Fill></Ellipse>'
     flat = '<Ellipse x="0" y="0" width="450" height="450">' + color_fill() + '</Ellipse>'
-    parts.append(draw(flat, 0, f"{urgent}?(8+30*{PULSE}):0"))
-    # Border timer: faint full ring and a bright line that runs once around per card (full, thick and pulsing when urgent).
-    parts.append(draw(ring(359.9, 7), 40))
-    end = f'<Transform target="endAngle" value="{a(f"({PIN}==1)?359.9:clamp(359.9*(({T}%{DWELL})/{DWELL}),1,359.9)")}"/>'
-    parts.append(draw(ring(1, 8, end, f"{urgent}?(9+8*{PULSE}):8"), 255))
-    # The orb with the app's first letter, and a halo that pulses when urgent.
-    halo = f'<Ellipse x="{OX - 9}" y="{OY - 9}" width="{OD + 18}" height="{OD + 18}"><Stroke color="#ffffffff" thickness="5"><Transform target="color" value="{a(RGB)}"/></Stroke></Ellipse>'
-    parts.append(draw(halo, 90, f"{urgent}?(70+185*{PULSE}):90"))
-    parts.append(draw(f'<Ellipse x="{OX}" y="{OY}" width="{OD}" height="{OD}">{color_fill()}</Ellipse>'))
-    # Position dots under the orb.
-    for j in range(3):
-        on = f"({PIN}==0&&{N}>1&&{N}>{j})?(({i}%{NN})=={j}?255:90):0"
-        parts.append(draw(f'<Ellipse x="{OX + OD // 2 - 19 + j * 14}" y="{OY + OD + 16}" width="9" height="9">{color_fill()}</Ellipse>', 0, on))
+    def halo(alpha, transform=None, thick=4):
+        return draw(f'<Ellipse x="{OX - 9}" y="{OY - 9}" width="{OD + 18}" height="{OD + 18}"><Stroke color="#ffffffff" thickness="{thick}"><Transform target="color" value="{a(RGB)}"/></Stroke></Ellipse>', alpha, transform)
+    # An alert glows and breathes: the edge glow, a wash over the face, the wide ring and the halo all swell together, slowly.
+    alert = (draw(aura, 90, f"90+150*{PULSE}", tint=True) + draw(flat, 8, f"8+30*{PULSE}")
+             + draw(ring(359.9, 18), 60, f"60+110*{PULSE}") + draw(ring(359.9, 9), 255) + halo(120, f"110+145*{PULSE}", 5))
+    # A calm card is still: a soft edge glow, a fine full ring with a wider faint one behind it, a quiet halo.
+    calm_look = draw(aura, 70, tint=True) + draw(ring(359.9, 16), 45) + draw(ring(359.9, 5), 255) + halo(110)
+    parts.append(when(urgent, alert, calm_look))
+    # The orb that holds the card's picture.
+    parts.append(draw(f'<Ellipse x="{OX}" y="{OY}" width="{OD}" height="{OD}">{color_fill()}</Ellipse>', 60))
+    # More cards waiting behind this one.
+    parts.append(part_text(92, 366, 200, 24, 19, "MEDIUM", "#ff9aa39f", '<Template>+%s more<Parameter expression="' + a(f"{N}-1") + '"/></Template>', alpha=0, transform=f"({N}>1)?255:0"))
     # The notification itself, in big type under the time: app name, then a large label.
     parts.append(part_text(92, 294, 262, 28, 24, "BOLD", "#ffffffff", '<Upper><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Upper>', tint=True, spacing="0.1"))
     parts.append(part_text(92, 322, 262, 42, 36, "MEDIUM", "#ffffffff", '<Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template>', autosize=True))
     # URGENT, curved along the bottom of the bezel, under the label (the top is taken by the clock).
     parts.append(curved(204, 156, "COUNTER_CLOCKWISE", 24, "BOLD", "URGENT", transform=f"{urgent}?255:0", spacing="0.35", radius=380))
     live = "".join(parts)
+    if i > 0: return ""          # one card at a time
     out = [f'<Group x="0" y="0" width="450" height="450" alpha="255"><Variant mode="AMBIENT" target="alpha" value="0"/>'
            f'<Group x="0" y="0" width="450" height="450" alpha="0"><Transform target="alpha" value="{a(f"({show(i)})?255:0")}"/>{live}</Group></Group>']
     if i == 0:
+        # Nothing waiting: a hairline ring and two quiet words, so the face still looks finished.
+        calm = (draw('<Arc centerX="225" centerY="225" width="436" height="436" startAngle="0" endAngle="359.9" direction="CLOCKWISE"><Stroke color="#ff2a302d" thickness="3" cap="ROUND"/></Arc>', 0, f"({N}>0)?0:255")
+                + curved(235, 125, "COUNTER_CLOCKWISE", 20, "MEDIUM", "ALL QUIET", transform=f"({N}>0)?0:255", color="#ff5f6f68", spacing="0.3", radius=384))
+        out.append(f'<Group x="0" y="0" width="450" height="450" alpha="255"><Variant mode="AMBIENT" target="alpha" value="0"/>{calm}</Group>')
         # Always-on: nothing readable; just a coloured dot (or the word URGENT) when something is waiting.
         dot = draw(f'<Ellipse x="{OX + OD // 2 - 9}" y="{OY + OD // 2 - 9}" width="18" height="18">{color_fill()}</Ellipse>', 0, f"({N}>0&&{PIN}==0)?200:0")
         word = part_text(OX - 40, OY + OD // 2 - 20, OD + 80, 40, 26, "MEDIUM", "#ffffffff", "URGENT", tint=True, alpha=0, transform=f"({PIN}==1)?220:0", align="CENTER")

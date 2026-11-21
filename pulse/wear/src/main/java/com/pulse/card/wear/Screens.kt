@@ -130,7 +130,7 @@ internal fun Pill(label: String, fill: Color, ink: Color, bold: Boolean = false,
 @Composable
 internal fun CardIcon(s: WSlide, size: Int, glow: Float = 0.5f) {
     val accent = Color(s.accent)
-    val pic = remember(s.id) { (Icons.get(s.pkg) ?: s.picture)?.asImageBitmap() }
+    val pic = remember(s.id) { s.picture?.asImageBitmap() }
     Box(Modifier.size(size.dp).clip(CircleShape).background(Brush.radialGradient(listOf(accent.copy(alpha = 0.34f), accent.copy(alpha = 0.10f))))
         .border(1.5.dp, accent.copy(alpha = glow), CircleShape), contentAlignment = Alignment.Center) {
         if (pic != null) Image(pic, null, Modifier.size((size * 0.62f).dp))

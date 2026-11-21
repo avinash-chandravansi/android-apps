@@ -1,0 +1,56 @@
+#!/bin/sh
+# Re-enable everything Tommy setup switched off on the watch. Usage: tools/watch-restore.sh <watch adb serial>
+for p in \
+  com.samsung.android.watch.watchface.analogmodular \
+  com.samsung.android.watch.watchface.weather \
+  com.samsung.android.watch.watchface.bespoke \
+  com.samsung.android.watch.watchface.simplecomplication \
+  com.samsung.android.watch.watchface.tickingsound \
+  com.samsung.android.watch.watchface.digitalmodular \
+  com.samsung.android.watch.watchface.large \
+  com.samsung.android.watch.watchface.endangeredanimal \
+  com.samsung.android.watch.watchface.healthmodular \
+  com.samsung.android.watch.watchface.superfiction \
+  com.samsung.android.watch.watchface.analoguefont \
+  com.samsung.android.watch.watchface.livewallpaper \
+  com.samsung.android.watch.watchface.simpleclassic \
+  com.samsung.android.watch.watchface.digitalfont \
+  com.samsung.android.watch.watchface.aremoji \
+  com.samsung.android.watch.watchface.myphoto \
+  com.samsung.android.watch.watchface.basicclock \
+  com.samsung.android.watch.watchface.together \
+  com.samsung.android.watch.watchface.bitmoji \
+  com.samsung.android.watch.watchface.dualwatch \
+  com.samsung.android.watch.watchface.premiumanalog \
+  com.samsung.android.watch.watchface.typography \
+  com.samsung.android.watch.watchface.emergency \
+  com.samsung.android.watch.watchface.basicdashboard \
+  com.samsung.android.watch.watchface.mystyle \
+  com.samsung.android.watch.watchface.simpleanalogue \
+  com.samsung.android.watch.watchface.animal \
+  com.google.android.apps.maps \
+  com.google.android.apps.messaging \
+  com.google.android.apps.wearable.retailattractloop \
+  com.samsung.android.bixby.wakeup \
+  com.samsung.android.app.reminder \
+  com.samsung.android.app.routines \
+  com.samsung.android.gallery.watch \
+  com.samsung.android.video.wearable \
+  com.samsung.android.samsungpay.gear \
+  com.samsung.android.watch.budscontroller \
+  com.samsung.android.watch.cameracontroller \
+  com.samsung.android.watch.compass \
+  com.samsung.android.watch.stopwatch \
+  com.samsung.android.watch.timer \
+  com.samsung.android.watch.worldclock \
+  com.samsung.android.wear.voicerecorder \
+  com.samsung.android.wearable.music \
+  com.samsung.android.wear.musictransfer \
+  com.samsung.android.mediacontroller \
+  com.samsung.android.watch.runestone.app \
+  com.samsung.android.watch.selfdiagnostics \
+  com.samsung.android.watch.appshortcuttile \
+  com.sec.android.app.samsungapps \
+  com.samsung.android.shealthmonitor \
+  com.samsung.android.service.health \
+; do adb -s "$1" shell pm enable --user 0 $p; done

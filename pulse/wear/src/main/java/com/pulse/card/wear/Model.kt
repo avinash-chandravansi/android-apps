@@ -45,7 +45,7 @@ object Store {
     @Volatile var frozen = false
 
     fun apply(path: String, m: DataMap, force: Boolean = false) {
-        if (path.startsWith("/pulse/icon/")) { m.getByteArray("png")?.let { Icons.put(path.removePrefix("/pulse/icon/"), it) }; return }
+        if (path.startsWith("/pulse/icon/")) return      // left over from an old version; ignored
         if (frozen && !force) return
         when (path) {
             "/pulse/slides" -> {
@@ -67,15 +67,19 @@ object Store {
         }
     }
 
+    /** Read the two things the phone keeps for us (cards and Tommy's numbers). Cheap: nothing else is fetched or decoded. */
     suspend fun refresh(c: Context) {
         if (frozen) return
         runCatching {
-            val items = Wearable.getDataClient(c).dataItems.await()
-            try {
-                items.forEach { item -> item.uri.path?.let { apply(it, DataMapItem.fromDataItem(item).dataMap) } }
-            } finally { items.release() }
+            for (path in listOf("/pulse/slides", "/pulse/tommy")) {
+                val items = Wearable.getDataClient(c).getDataItems(android.net.Uri.parse("wear://*$path"), com.google.android.gms.wearable.DataClient.FILTER_LITERAL).await()
+                try { items.forEach { item -> apply(path, DataMapItem.fromDataItem(item).dataMap) } } finally { items.release() }
+            }
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.e("TommyWear", "refresh failed", it) }
     }
+
+    /** For the watch face: only read from the Data Layer when this process has nothing yet (it is told about every later change). */
+    suspend fun ensure(c: Context) { if (!_state.value.synced) refresh(c) }
 
     /** Optimistic: drop it now, the phone confirms a moment later. */
     fun dismissSlide(id: String) { _state.value = _state.value.let { s -> WState(s.slides.filter { it.id != id }, s.actions, s.stats, s.synced) } }

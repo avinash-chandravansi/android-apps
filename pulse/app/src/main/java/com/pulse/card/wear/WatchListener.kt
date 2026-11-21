@@ -17,7 +17,7 @@ class WatchListener : WearableListenerService() {
     override fun onMessageReceived(e: MessageEvent) {
         val arg = String(e.data)
         when (e.path) {
-            "/pulse/hello" -> { WatchSync.reset(icons = arg == "icons"); PulseWidget.request(this); WatchSync.pushTommy(this) }
+            "/pulse/hello" -> { WatchSync.reset(); WatchSync.clearOldIcons(this); PulseWidget.request(this); WatchSync.pushTommy(this) }
             // "✓ Seen" on a slide: same as tapping it on the card.
             "/pulse/seen" -> if (arg.isNotEmpty() && arg != "greeting") { Feed.remove(arg); PulseWidget.request(this) }
             // A button on an agent card: press that action on the source notification, here on the phone.

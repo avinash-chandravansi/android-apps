@@ -39,7 +39,7 @@ object WatchSync {
     private val iconSig = ConcurrentHashMap<String, Int>()
 
     /** [icons]: the watch holds no icons (fresh install), so send them all again. */
-    fun reset(icons: Boolean = false) { sigSlides = 0; sigTommy = 0; if (icons) iconSig.clear() }
+    fun reset() { sigSlides = 0; sigTommy = 0 }
 
     /** Every app you installed (plus updated system apps like Gmail), so the watch can show any app's real icon. */
     private fun installedApps(c: Context): List<String> {
@@ -80,27 +80,14 @@ object WatchSync {
                 put(ctx, SLIDES) { putDataMapArrayList("slides", list) }
             }
         }
-        pushIcons(ctx, slides.filter { it.emoji == null }.map { it.pkg })
     }
 
     /**
-     * App icons, saved on the watch ahead of time (one small DataItem per app, kept by the Data Layer), so the watch face can show the
-     * real icon of any app at runtime. Sent for the apps on the card now and for every app that notified you in the last 30 days.
+     * Earlier versions saved an icon for every installed app on the watch. Cards now carry their own picture, and that sync made the
+     * watch work hard (hundreds of items, each one waking the watch app), so it is gone: this removes what was left behind.
      */
-    fun pushIcons(c: Context, pkgs: Collection<String?>) {
-        val ctx = c.applicationContext
-        scope.launch {
-            runCatching {
-                pkgs.filterNotNull().distinct().forEach { pkg ->
-                    val icon = Art.appIcon(ctx, pkg, 96) ?: return@forEach
-                    val png = png(Art.circle(icon, 96))
-                    val h = png.contentHashCode()
-                    if (iconSig.put(pkg, h) == h) return@forEach       // already on the watch
-                    put(ctx, "/pulse/icon/$pkg") { putByteArray("png", png) }
-                    delay(40)                                          // do not flood the Bluetooth link
-                }
-            }
-        }
+    fun clearOldIcons(c: Context) {
+        runCatching { Wearable.getDataClient(c.applicationContext).deleteDataItems(android.net.Uri.parse("wear://*/pulse/icon"), com.google.android.gms.wearable.DataClient.FILTER_PREFIX) }
     }
 
     /** Debounced: Tommy's database is written a moment after a notification arrives. */
@@ -116,7 +103,6 @@ object WatchSync {
                 val pending = app.db.actions().pendingNow()
                 val actions = pending.filter { it.type != com.pulse.card.tommy.data.ActionType.OTP }   // codes stay on the phone
                 android.util.Log.i("WatchSync", "actions to watch: ${actions.size}, verification codes kept on the phone: ${pending.size - actions.size}")
-                pushIcons(ctx, app.db.dao().packagesSince(System.currentTimeMillis() - 30L * 24 * 3600 * 1000) + installedApps(ctx))
                 val sig = listOf(today.size, today.count { !it.passed }, today.count { it.priority == Priority.URGENT }, actions.map { it.id }).hashCode()
                 if (sig == sigTommy) return@runCatching
                 sigTommy = sig

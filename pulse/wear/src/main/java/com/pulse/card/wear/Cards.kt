@@ -61,19 +61,14 @@ object Cards {
         val slides = Store.state.value.slides.filter { it.live }
         val urgent = slides.firstOrNull { it.urgent && !Snooze.isSnoozed(c, it.id) }
         fun card(it: WSlide) = Card(it.id, it.pkg, it.eyebrow.substringBefore(" · "), maskedLabel(it), it.accent and 0xFFFFFF, it === urgent, it.picture)
-        if (urgent != null) return CardSet(listOf(card(urgent)), true, 1)
-        val chosen = slides.filter { it.kind != "greeting" }.ifEmpty { slides }.take(SLOTS)
-        val filled = if (chosen.isEmpty()) emptyList() else List(SLOTS) { card(chosen[it % chosen.size]) }
-        return CardSet(filled, false, chosen.size)
+        if (urgent != null) return CardSet(listOf(card(urgent)), true, slides.size)
+        // One card at a time on the face: the newest. The count tells the face how many more are waiting.
+        val top = slides.firstOrNull { it.kind != "greeting" } ?: return CardSet(emptyList(), false, 0)
+        return CardSet(listOf(card(top)), false, slides.count { it.kind != "greeting" })
     }
 
-    /** Same rule the face uses to decide which card is on screen right now (so a tap opens the right one). */
-    fun currentIndex(set: CardSet, nowMs: Long = System.currentTimeMillis()): Int {
-        if (set.cards.isEmpty()) return -1
-        if (set.pinned) return 0
-        val secondOfDay = LocalTime.now().toSecondOfDay() + (nowMs % 1000) / 1000.0
-        return floor((secondOfDay % (DWELL_SEC * SLOTS)) / DWELL_SEC).toInt().coerceIn(0, set.cards.lastIndex)
-    }
+    /** The face shows one card, so a tap opens that one. */
+    fun currentIndex(set: CardSet, nowMs: Long = System.currentTimeMillis()): Int = if (set.cards.isEmpty()) -1 else 0
 
     fun currentId(c: Context): String? = compute(c).let { s -> currentIndex(s).let { s.cards.getOrNull(it)?.id } }
 
@@ -97,7 +92,7 @@ object Cards {
         // Nothing to show: hand the face an empty picture (with "no data" it keeps drawing the last icon).
         val set = compute(c); val card = set.cards.getOrNull(slot) ?: return SmallImageComplicationData.Builder(
             SmallImage.Builder(Icon.createWithBitmap(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)), SmallImageType.ICON).build(), PlainComplicationText.Builder("Tommy").build()).build()
-        val bmp = Icons.get(card.pkg) ?: card.picture ?: letterDisc(card)       // an app's icon, else the emoji the agent chose
+        val bmp = card.picture ?: letterDisc(card)       // the picture the agent chose (an emoji or an app icon), sent with the card
         return SmallImageComplicationData.Builder(
             SmallImage.Builder(Icon.createWithBitmap(bmp), if (set.pinned) SmallImageType.PHOTO else SmallImageType.ICON).build(),
             PlainComplicationText.Builder("Tommy").build())
@@ -119,9 +114,15 @@ object Cards {
     fun preview(): ComplicationData = RangedValueComplicationData.Builder(0x6BE3A6.toFloat(), -4f, RGB_MAX, PlainComplicationText.Builder("Tommy").build())
         .setText(PlainComplicationText.Builder("New message").build()).setTitle(PlainComplicationText.Builder("WhatsApp").build()).build()
 
-    /** Tell the watch face to re-read all three cards (call whenever slides or snoozes change). */
+    @Volatile private var lastShown = 0
+
+    /** Tell the watch face to re-read its cards, but only when what it would show has actually changed (each request wakes six providers). */
     fun refreshAll(c: Context) {
         val ctx = c.applicationContext
+        val set = compute(ctx)
+        val sig = listOf(set.pinned, set.count, set.cards.map { listOf(it.id, it.text, it.rgb, it.urgent) }).hashCode()
+        if (sig == lastShown) return
+        lastShown = sig
         listOf(CardProvider0::class.java, CardProvider1::class.java, CardProvider2::class.java,
             CardIconProvider0::class.java, CardIconProvider1::class.java, CardIconProvider2::class.java).forEach {
             runCatching { ComplicationDataSourceUpdateRequester.create(ctx, ComponentName(ctx, it)).requestUpdateAll() }
@@ -132,7 +133,7 @@ object Cards {
 abstract class CardProvider(private val slot: Int) : SuspendingComplicationDataSourceService() {
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
         if (request.complicationType != ComplicationType.RANGED_VALUE) return NoDataComplicationData()
-        Store.refresh(this)
+        Store.ensure(this)
         return Cards.data(this, slot)
     }
     override fun getPreviewData(type: ComplicationType): ComplicationData? = if (type == ComplicationType.RANGED_VALUE) Cards.preview() else null
@@ -145,7 +146,7 @@ class CardProvider2 : CardProvider(2)
 abstract class CardIconProvider(private val slot: Int) : SuspendingComplicationDataSourceService() {
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
         if (request.complicationType != ComplicationType.SMALL_IMAGE) return NoDataComplicationData()
-        Store.refresh(this)
+        Store.ensure(this)
         return Cards.iconData(this, slot)
     }
     override fun getPreviewData(type: ComplicationType): ComplicationData? = if (type == ComplicationType.SMALL_IMAGE) Cards.previewIcon() else null
