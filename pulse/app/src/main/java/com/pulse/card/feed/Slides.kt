@@ -36,6 +36,7 @@ data class Slide(
     val urgent: Boolean = false,  // Gemini rated it urgent: the card pulses
     // Cards the agent composed for the watch: its own icon (an emoji), colour, vibration and the masked label for the watch face.
     val emoji: String? = null, val tint: Int? = null, val vibe: String = "", val wake: Boolean = false, val label: String = "", val expires: Long = 0,
+    val buttons: List<String> = emptyList(),   // labels of the buttons that act on the source notification
 ) {
     /** Big image is a person / album art, so the small app icon in the header adds context. */
     val heroIsPerson get() = avatar != null || kind == "message" || kind == "call"
@@ -114,7 +115,7 @@ object Slides {
         val app = a.icon.removePrefix("app:").takeIf { a.icon.startsWith("app:") && runCatching { ctx.packageManager.getApplicationInfo(it, 0) }.isSuccess }
         Slide(a.id, "alert", if (a.source == "agent") "Tommy agent" else a.source, app ?: ctx.packageName, R.drawable.ic_bell, hm(a.time), a.title, a.text, a.label, null,
             fallback = ctx.packageManager.getLaunchIntentForPackage(app ?: ctx.packageName), urgent = a.wake,
-            emoji = if (app == null) a.icon.removePrefix("app:").ifBlank { "🔔" } else null, tint = com.pulse.card.agent.AgentPolicy.colorOf(a.color), vibe = a.vibe, wake = a.wake, label = a.label, expires = a.expires)
+            emoji = if (app == null) a.icon.removePrefix("app:").ifBlank { "🔔" } else null, tint = com.pulse.card.agent.AgentPolicy.colorOf(a.color), vibe = a.vibe, wake = a.wake, label = a.label, expires = a.expires, buttons = a.buttons.map { it.label })
     }
 
     /** What the watch gets: only the cards the agent composed (or its urgent rules fired). Nothing else reaches the wrist. */

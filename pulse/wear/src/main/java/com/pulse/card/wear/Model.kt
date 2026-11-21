@@ -15,6 +15,8 @@ class WSlide(
     val urgent: Boolean, val ai: Boolean, val accent: Int, val fgVar: Int, val chip: Int, val hero: ByteArray?, val pkg: String = "",
     /** Chosen by the agent for this card: vibration pattern, whether it wakes the screen, the public label for the watch face, when it lapses. */
     val vibe: String = "", val wake: Boolean = false, val label: String = "", val expires: Long = 0,
+    /** Buttons that press the source notification's own action on the phone. */
+    val buttons: List<String> = emptyList(),
 ) {
     val live get() = expires == 0L || expires > System.currentTimeMillis()
     /** The card's picture (the agent's emoji, or an app icon), decoded once. */
@@ -51,7 +53,7 @@ object Store {
                     WSlide(d.getString("id").orEmpty(), d.getString("kind").orEmpty(), d.getString("eyebrow").orEmpty(), d.getString("title").orEmpty(),
                         d.getString("text").orEmpty(), d.getString("badge").orEmpty(), d.getString("time").orEmpty(), d.getBoolean("urgent"), d.getBoolean("ai"),
                         d.getInt("accent"), d.getInt("fgVar"), d.getInt("chip"), d.getByteArray("hero"), d.getString("pkg").orEmpty(),
-                        d.getString("vibe").orEmpty(), d.getBoolean("wake", d.getBoolean("urgent")), d.getString("label").orEmpty(), d.getLong("expires", 0L))
+                        d.getString("vibe").orEmpty(), d.getBoolean("wake", d.getBoolean("urgent")), d.getString("label").orEmpty(), d.getLong("expires", 0L), d.getStringArrayList("buttons").orEmpty())
                 }.filter { it.live }
                 _state.value = _state.value.let { WState(slides, it.actions, it.stats, true) }
             }
@@ -82,6 +84,13 @@ object Store {
 
 /** Messages back to the phone. */
 object Link {
+    /** A card's button was tapped: the phone presses that action on the notification; the card has done its job. */
+    fun act(c: Context, s: WSlide, index: Int) {
+        send(c, "/pulse/act", "${s.id}|$index")
+        Store.dismissSlide(s.id); Cards.refreshAll(c)
+        runCatching { @Suppress("DEPRECATION") c.getSystemService(android.os.Vibrator::class.java)?.vibrate(android.os.VibrationEffect.createOneShot(40, 180),
+            android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build()) }
+    }
     fun send(c: Context, path: String, data: String = "") {
         val app = c.applicationContext
         Wearable.getNodeClient(app).connectedNodes.addOnSuccessListener { nodes ->

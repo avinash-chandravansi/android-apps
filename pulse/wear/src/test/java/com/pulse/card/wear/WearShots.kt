@@ -25,6 +25,7 @@ class WearShots {
     private val nani by lazy { card("2", "Call back", "Nani", "Called twice in the last hour. No message.", 0xFFF472B6, "📞", false) }
 
     @Test fun cardHot() = paparazzi.snapshot("card_hot") { SlidePage(gate, {}, {}) }
+    @Test fun cardButtons() = paparazzi.snapshot("card_buttons") { SlidePage(WSlide(gate.id, gate.kind, gate.eyebrow, gate.title, gate.text, gate.badge, gate.time, true, false, gate.accent, gate.fgVar, gate.chip, gate.hero, "", "triple", true, gate.label, 0, listOf("Approve", "Deny")), {}, {}) }
     @Test fun cardCalm() = paparazzi.snapshot("card_calm") { SlidePage(nani, {}, {}) }
     @Test fun today() = paparazzi.snapshot("today") { WatchApp(WState(emptyList(), emptyList(), WStats(86, 63, 2, 3), true), {}, {}, {}) }
     @Test fun action() = paparazzi.snapshot("action") { WatchApp(WState(emptyList(), listOf(WAction(1, "DELIVERY", "Amazon: arriving today", "Sony headphones, by 9 PM", "Amazon", "")), null, true), {}, {}, {}) }

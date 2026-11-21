@@ -131,12 +131,14 @@ object Agent {
         |3. Judge the interruptions. For each thing that reached the watch or was marked URGENT: did the user need to know that minute? Typical false alarms: a follow-up to something the user already handled (for example a visitor "has entered" after the user approved the visit), status updates, receipts, confirmations, marketing dressed up as alerts. For those, add a set_rule with level normal, quiet or mute, as narrow as you can make it (one app plus a pattern for that kind of message). The opposite also matters: if something the user clearly needs in the moment arrived silently (a person waiting at the gate for approval, a call from family, a payment that failed), add a rule with level urgent.
         |4. Tidy the shade: dismiss clear noise (promotions, repeats, stale reminders whose time has passed). Snooze things that matter later but not now. Leave alone anything from a real person, anything about money leaving the user's account, security alerts, verification codes, and anything you are unsure about.
         |5. If something important is sitting unnoticed right now, send it to the watch with watch_notify, designed to fit: a visitor waiting is not a bank fraud alert, and neither is a reminder. Use notify_user for things that belong on the phone only (a summary, a non-urgent heads-up). Never notify just to say you ran, and clear a watch card (watch_clear) once it is no longer true.
-        |6. Keep notes:
+        |   When the notification has its own buttons (get_notifications lists them), put the useful ones on the card with source_key and buttons, so the user can act from the wrist: approve or deny a visitor, mark as read, accept, snooze, or send a short canned reply. The button presses that notification's button on the phone only when the user taps it.
+        |6. Curate the Actions list (get_actions, add_action, complete_action). It is the user's short to-do list and only you write to it. Add what they really must do and could forget; complete what is done, stale or was never worth it. Aim for six or fewer open items.
+        |7. Keep notes:
         |   - memory/about-me.md: what you are learning about the user as a person: who matters to them, their work and routines, which apps they live in, when they are usually busy or asleep. Short dated lines, inferred only from what you see, marked as a guess when it is one.
         |   - memory/patterns.md: each recurring kind of notification, how often it comes, and what you decided (and which rule covers it).
         |   Keep each file under two pages; rewrite instead of only appending. Remove a rule (remove_rule) when the notes show it was a mistake.
-        |7. Be careful with rules: prefer normal over quiet, and quiet over mute; never silence an app people use to message the user; when unsure, wait for more evidence and note the open question in patterns.md.
-        |${if (canReply) "8. You may use reply only where memory/instructions.md explicitly asks for it." else ""}
+        |8. Be careful with rules: prefer normal over quiet, and quiet over mute; never silence an app people use to message the user; when unsure, wait for more evidence and note the open question in patterns.md.
+        |${if (canReply) "9. You may use reply only where memory/instructions.md explicitly asks for it." else ""}
         |
         |Finish with a plain-text summary of at most three short lines: what you did, any rule you added, and anything the user should look at. No markdown, no verification codes.
         """.trimMargin()

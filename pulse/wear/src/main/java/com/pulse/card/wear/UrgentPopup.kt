@@ -87,7 +87,7 @@ class UrgentPopupActivity : ComponentActivity() {
                     drawArc(accent.copy(alpha = 0.35f + 0.65f * breathe), 0f, 360f, false, tl, sz, style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 26.dp)) {
-                    if (card != null) CardIcon(card, 62, 0.4f + 0.6f * breathe)
+                    if (card != null) CardIcon(card, if (card.buttons.isEmpty()) 62 else 44, 0.4f + 0.6f * breathe)
                     else Box(Modifier.size(62.dp).clip(CircleShape).background(accent.copy(alpha = 0.3f)).border(1.5.dp, accent, CircleShape), contentAlignment = Alignment.Center) {
                         val icon = remember(pkg) { Icons.get(pkg)?.asImageBitmap() }
                         if (icon != null) Image(icon, null, Modifier.size(40.dp).clip(CircleShape)) else BasicText(app.take(1).uppercase(), style = type(24, accent, 700))
@@ -95,8 +95,20 @@ class UrgentPopupActivity : ComponentActivity() {
                     Spacer(Modifier.height(9.dp))
                     // Only the public label here: anyone can see your wrist. The wording is one tap away.
                     BasicText(label, style = type(19, Color.White, 600, -0.3f, line = 22), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(11.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Spacer(Modifier.height(if (card?.buttons.isNullOrEmpty()) 11.dp else 7.dp))
+                    // Buttons the agent put on this card: one tap here presses the notification's own action on the phone.
+                    if (card != null && card.buttons.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            card.buttons.take(2).forEachIndexed { i, b -> Pill(b, if (i == 0) accent else accent.copy(alpha = 0.25f), if (i == 0) Color.Black else Color.White, bold = true) { Link.act(this@UrgentPopupActivity, card, i); done() } }
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Pill("Open", Color.White.copy(alpha = 0.14f), Color.White, small = true) {
+                                startActivity(Intent(this@UrgentPopupActivity, DetailActivity::class.java).putExtra("id", id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); done()
+                            }
+                            Pill("Later", Color.White.copy(alpha = 0.14f), Color.White, small = true) { Snooze.set(this@UrgentPopupActivity, id); done() }
+                        }
+                    } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("Open", accent, Color.Black, bold = true) {
                             startActivity(Intent(this@UrgentPopupActivity, DetailActivity::class.java).putExtra("id", id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); done()
                         }

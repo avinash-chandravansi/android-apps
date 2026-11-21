@@ -94,7 +94,9 @@ object Cards {
 
     /** The app's real icon (saved ahead of time by the phone), or a coloured letter disc until it arrives. Style PHOTO marks "urgent mode" for the face. */
     fun iconData(c: Context, slot: Int): ComplicationData {
-        val set = compute(c); val card = set.cards.getOrNull(slot) ?: return NoDataComplicationData()
+        // Nothing to show: hand the face an empty picture (with "no data" it keeps drawing the last icon).
+        val set = compute(c); val card = set.cards.getOrNull(slot) ?: return SmallImageComplicationData.Builder(
+            SmallImage.Builder(Icon.createWithBitmap(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)), SmallImageType.ICON).build(), PlainComplicationText.Builder("Tommy").build()).build()
         val bmp = Icons.get(card.pkg) ?: card.picture ?: letterDisc(card)       // an app's icon, else the emoji the agent chose
         return SmallImageComplicationData.Builder(
             SmallImage.Builder(Icon.createWithBitmap(bmp), if (set.pinned) SmallImageType.PHOTO else SmallImageType.ICON).build(),

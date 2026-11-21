@@ -111,7 +111,7 @@ class Listener : NotificationListenerService() {
             // The watch: only the agent reaches it. One of its urgent rules matched -> its card goes out now; otherwise, if this looks urgent, wake the agent to decide.
             if (d.passed && d.priority == com.pulse.card.tommy.data.Priority.URGENT && !update && !com.pulse.card.feed.Sensitive.looksLikeCode(title, text)) {
                 val rule = com.pulse.card.agent.AgentPolicy.match(pkg, title, text)
-                if (rule != null && rule.level == "urgent") { com.pulse.card.agent.AgentPolicy.fire(this@Listener, key, rule, inc.appName, title, text); PulseWidget.request(this@Listener) }
+                if (rule != null && rule.level == "urgent") { com.pulse.card.agent.AgentPolicy.fire(this@Listener, key, rule, inc.appName, title, text, actionTitles(sbn)); PulseWidget.request(this@Listener) }
                 else if (rule == null) com.pulse.card.agent.Agent.wakeForUrgent(this@Listener, inc.appName, title)
             }
             // Tommy decides what buzzes: only what passed, not follow-ups/repeats, and not updates of a notification that asked to alert once.
@@ -131,7 +131,7 @@ class Listener : NotificationListenerService() {
                 priority = d.priority, source = d.source, reason = d.reason, passed = d.passed,
             ))
             if (s.extractActions) {
-                ActionExtractor.extract(id, inc, now).forEach { a ->
+                ActionExtractor.extract(id, inc, now).filter { it.type == com.pulse.card.tommy.data.ActionType.OTP }.forEach { a ->
                     if (a.payload.isEmpty() || app.db.actions().dup(a.type, a.payload, now - 6 * 3600_000L) == 0) { app.db.actions().dropOpen(a.type, a.title); app.db.actions().insert(a) }
                 }
                 com.pulse.card.tommy.service.ActionCare.tidy(app)
@@ -154,6 +154,32 @@ class Listener : NotificationListenerService() {
             }
             PulseWidget.request(this@Listener)
         }
+    }
+
+    /** Titles of a notification's own action buttons ("Approve", "Mark as read"...); ones that open a text box are marked. */
+    fun actionTitles(sbn: StatusBarNotification): List<String> = sbn.notification.actions.orEmpty().mapNotNull { it.title?.toString()?.trim()?.takeIf { t -> t.isNotEmpty() } }
+
+    /**
+     * Press one of a notification's own action buttons, as if you had tapped it in the shade (called when you tap a button on a watch card).
+     * [text] fills the box when the action is a reply. Returns null on success, or why it could not be done.
+     */
+    fun pressAction(key: String, title: String, text: String = ""): String? {
+        val sbn = activeNotifications?.firstOrNull { it.key == key } ?: return "That notification is gone from your phone."
+        val act = sbn.notification.actions?.firstOrNull { it.title?.toString()?.trim().equals(title, true) } ?: return "\"$title\" is no longer offered."
+        val inputs = act.remoteInputs.orEmpty()
+        return runCatching {
+            val fill = android.content.Intent()
+            if (inputs.isNotEmpty()) {
+                if (text.isBlank()) return "That action needs text."
+                val b = android.os.Bundle(); inputs.forEach { b.putCharSequence(it.resultKey, text) }
+                android.app.RemoteInput.addResultsToIntent(inputs, fill, b)
+            }
+            val opts = if (android.os.Build.VERSION.SDK_INT >= 34) android.app.ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle() else null
+            act.actionIntent.send(this, 0, fill, null, null, null, opts)
+            android.util.Log.i("TommyAgent", "pressed \"$title\" on ${sbn.packageName} from the watch")
+            null
+        }.getOrElse { "Could not do that: ${it.message}" }
     }
 
     /** For the agent: remove a notification from the shade. */

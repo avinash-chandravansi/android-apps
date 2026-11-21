@@ -55,7 +55,7 @@ object WatchSync {
     private fun png(b: Bitmap) = ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 
     fun pushSlides(c: Context, slides: List<Slide>) {
-        val sig = slides.map { listOf(it.id, it.title, it.text, it.badge, it.time, it.eyebrow, it.colorPkg, it.urgent, it.ai, it.avatar?.generationId, it.emoji, it.tint, it.vibe, it.wake, it.label) }.hashCode()
+        val sig = slides.map { listOf(it.id, it.title, it.text, it.badge, it.time, it.eyebrow, it.colorPkg, it.urgent, it.ai, it.avatar?.generationId, it.emoji, it.tint, it.vibe, it.wake, it.label, it.buttons) }.hashCode()
         if (sig == sigSlides) return
         sigSlides = sig
         val ctx = c.applicationContext
@@ -67,7 +67,7 @@ object WatchSync {
                     val sc = AppColors.scheme(sl.tint ?: AppColors.seed(ctx, sl.colorPkg), Look.OLED, true)
                     val dm = DataMap().apply {
                         putString("id", sl.id); putString("pkg", if (sl.emoji != null) "" else sl.pkg.orEmpty())
-                        putString("vibe", sl.vibe); putBoolean("wake", sl.wake); putString("label", sl.label); putLong("expires", sl.expires); putString("emoji", sl.emoji.orEmpty()); putString("kind", sl.kind); putString("eyebrow", sl.eyebrow); putString("title", sl.title)
+                        putString("vibe", sl.vibe); putBoolean("wake", sl.wake); putString("label", sl.label); putLong("expires", sl.expires); putString("emoji", sl.emoji.orEmpty()); putStringArrayList("buttons", ArrayList(sl.buttons)); putString("kind", sl.kind); putString("eyebrow", sl.eyebrow); putString("title", sl.title)
                         putString("text", sl.text.take(220)); putString("badge", sl.badge.orEmpty()); putString("time", sl.time)
                         putBoolean("urgent", sl.urgent); putBoolean("ai", sl.ai)
                         putInt("accent", sc.accent); putInt("fgVar", sc.fgVar); putInt("chip", sc.chip)

@@ -46,6 +46,24 @@ class DebugReceiver : BroadcastReceiver() {
                     Log.i("TommyAgent", "actions open (top 12): ${open.size} " + open.groupBy { it.type }.map { "${it.key}=${it.value.size}" })
                     i.getStringExtra("open")?.let { t -> open.firstOrNull { it.type.name == t }?.let { Log.i("TommyAgent", "open ${it.type}: " + com.pulse.card.tommy.service.ActionCare.open(ctx, it)) } }
                 }
+                // Watch button, end to end, on a harmless notification of Tommy's own: its "Approve" button only writes a log line.
+                "com.pulse.card.DEBUG_PRESSED" -> Log.i("TommyAgent", "TEST BUTTON PRESSED on the phone: ${i.getStringExtra("which")}")
+                // What the phone does when the watch reports a button tap (first button of the newest card that has buttons).
+                "com.pulse.card.DEBUG_ACT" -> com.pulse.card.agent.AgentPolicy.liveAlerts().lastOrNull { it.buttons.isNotEmpty() }.let { card ->
+                    Log.i("TommyAgent", "simulated watch tap on: ${card?.label ?: "no card with buttons"}"); if (card != null) com.pulse.card.wear.WatchListener.act(ctx, "${card.id}|0")
+                }
+                "com.pulse.card.DEBUG_BUTTON_TEST" -> {
+                    val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+                    nm.createNotificationChannel(android.app.NotificationChannel("debug", "Debug", android.app.NotificationManager.IMPORTANCE_LOW))
+                    fun pi(which: String, rc: Int) = android.app.PendingIntent.getBroadcast(ctx, rc, Intent(ctx, DebugReceiver::class.java).setAction("com.pulse.card.DEBUG_PRESSED").putExtra("which", which), android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+                    nm.notify(4242, androidx.core.app.NotificationCompat.Builder(ctx, "debug").setSmallIcon(R.drawable.ic_stat_tommy).setContentTitle("Button test").setContentText("Tap Approve on the watch.")
+                        .addAction(0, "Approve", pi("Approve", 1)).addAction(0, "Deny", pi("Deny", 2)).build())
+                    Thread.sleep(1500)
+                    val key = com.pulse.card.feed.Listener.instance?.activeNotifications?.firstOrNull { it.packageName == ctx.packageName && it.id == 4242 }?.key
+                    Log.i("TommyAgent", "button test notification key found: ${key != null}")
+                    if (key != null) { com.pulse.card.agent.AgentPolicy.raise(ctx, "Button test", "Tap Approve: it should press the button on the phone.", "🧪", "teal", "double", true, "Button test", 15, "agent", key,
+                        listOf(com.pulse.card.agent.AgentPolicy.Btn("Approve", "Approve"), com.pulse.card.agent.AgentPolicy.Btn("Deny", "Deny"))); com.pulse.card.widget.PulseWidget.request(ctx) }
+                }
                 "com.pulse.card.DEBUG_AGENT_RUN" -> kotlinx.coroutines.runBlocking { Log.i("TommyAgent", "summary: " + com.pulse.card.agent.Agent.run(ctx, force = true)) }
                 "com.pulse.card.DEBUG_RETRIAGE" -> com.pulse.card.feed.Listener.instance?.retriageShade()
                 "com.pulse.card.DEBUG_POCKET_CHECK" -> Log.i("UrgentAlert", "debug pocket check: ${LayingDetector.read(ctx) ?: "no sensor data"}")

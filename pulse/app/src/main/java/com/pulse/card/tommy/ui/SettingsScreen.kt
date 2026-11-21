@@ -60,7 +60,7 @@ fun SettingsScreen(vm: MainViewModel) {
                  else "Heuristics decide clear cases; Gemini Nano on-device judges only the unsure ones and writes the digest summary. Status: $nano.")
             Divider(Modifier.padding(vertical = 8.dp))
             ToggleRow("Learn from relabels", "Same app + sender gets the priority you chose next time", s.learn) { v -> vm.update { it.copy(learn = v) } }
-            ToggleRow("Extract actions", "OTPs, deliveries, bills, meetings into the Actions tab", s.extractActions) { v -> vm.update { it.copy(extractActions = v) } }
+            ToggleRow("Pull out codes", "Verification codes go to the Actions tab, ready to copy. Everything else there is chosen by your agent.", s.extractActions) { v -> vm.update { it.copy(extractActions = v) } }
         } }
 
         item { Section("Quiet hours") {

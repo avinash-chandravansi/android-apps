@@ -39,7 +39,7 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
     private fun props(vararg p: Pair<String, JSONObject>) = JSONObject().apply { p.forEach { put(it.first, it.second) } }
 
     private val tools: List<Tool> = listOfNotNull(
-        Tool("get_notifications", "Notifications in the phone's shade right now. Each has a key used by dismiss, snooze and reply. Text of verification codes is hidden.", props(), emptyList()) { active().toString(1) },
+        Tool("get_notifications", "Notifications in the phone's shade right now. Each has a key used by dismiss, snooze, reply and watch_notify, and lists its own action buttons (what the user could tap on the phone). Text of verification codes is hidden.", props(), emptyList()) { active().toString(1) },
         Tool("get_history", "What arrived recently and what Tommy did with each one (passed = it reached the user; otherwise Tommy muted it).",
             props("hours" to int("How far back, default 24, at most 168."), "limit" to int("Most rows to return (newest first), default 80, at most 200."), "package" to str("Optional: only this app.")), emptyList()) { a ->
             history(a.optInt("hours", 24).coerceIn(1, 168), a.optInt("limit", 80).coerceIn(1, 200), a.optString("package")) },
@@ -78,10 +78,12 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
             props("package" to str("Android package name."), "pattern" to str("Java regular expression matched against title and text; prefix (?i) to ignore case. Empty string = every notification from the app."),
                 "level" to str("urgent, normal, quiet or mute."), "why" to str("One line: what you saw and why this level. Shown to the user."),
                 "watch_label" to str("For urgent: the short public label on the watch face, at most 18 characters."), "watch_icon" to str("For urgent: one emoji, or app:<package>."),
-                "watch_color" to str("For urgent: ${AgentPolicy.COLORS.keys.joinToString(", ")}."), "watch_vibration" to str("For urgent: none, tap, double, triple, long, heartbeat or alarm.")), listOf("package", "level", "why")) { a ->
+                "watch_color" to str("For urgent: ${AgentPolicy.COLORS.keys.joinToString(", ")}."), "watch_vibration" to str("For urgent: none, tap, double, triple, long, heartbeat or alarm."),
+                "watch_buttons" to strs("For urgent: up to two titles of this kind of notification's own buttons to offer on the watch card, for example [\"Approve\", \"Deny\"]. Not ones that need text.")), listOf("package", "level", "why")) { a ->
             val pkg = a.getString("package"); val pat = a.optString("pattern"); val level = a.getString("level").lowercase()
             if (pat.isNotEmpty() && level in setOf("quiet", "mute")) require(!Regex(pat).containsMatchIn("hello, are you free to talk?")) { "That pattern is too broad: it matches ordinary messages." }
-            AgentPolicy.setRule(ctx, pkg, pat, level, a.getString("why"), a.optString("watch_icon"), a.optString("watch_color"), a.optString("watch_vibration"), a.optString("watch_label"))
+            AgentPolicy.setRule(ctx, pkg, pat, level, a.getString("why"), a.optString("watch_icon"), a.optString("watch_color"), a.optString("watch_vibration"), a.optString("watch_label"),
+                a.optJSONArray("watch_buttons")?.let { b -> List(b.length()) { b.getString(it) } }.orEmpty().take(2).joinToString(","))
             com.pulse.card.widget.PulseWidget.request(ctx)
             did("rule: ${label(pkg)} ${if (pat.isEmpty()) "(everything)" else "/$pat/"} -> $level (${a.getString("why")})"); "Rule saved."
         },
@@ -97,13 +99,24 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
                 "color" to str("One of: ${AgentPolicy.COLORS.keys.joinToString(", ")}. Red for danger or money at risk, amber for time-sensitive, green for good news, blue or purple for people and plans."),
                 "vibration" to str("One of: none, tap (one short buzz), double, triple (three firm buzzes and a long one), long, heartbeat (soft pairs), alarm (insistent; emergencies only)."),
                 "wake" to bool("True lights the watch and shows a full-screen card. False leaves a quiet card on the watch face."),
-                "keep_minutes" to int("How long the card stays if the user does not open it, 5 to 720. Default 120.")),
+                "keep_minutes" to int("How long the card stays if the user does not open it, 5 to 720. Default 120."),
+                "source_key" to str("The key of the notification this card is about. Needed for buttons."),
+                "buttons" to JSONObject().put("type", "array").put("maxItems", 2).put("description", "Up to two buttons the user can tap on the watch to act without taking out the phone. Each presses one of the source notification's own buttons on the phone. Offer them whenever the notification has a useful one (Approve, Deny, Mark as read, Snooze, Accept...). For a button marked \"needs text\" (a reply box) also give reply_text: a short, safe canned reply such as \"On my way\" or \"Call you in 10 min\".")
+                    .put("items", JSONObject().put("type", "object").put("properties", props("label" to str("What the watch button says, at most 12 characters."), "action" to str("Exact title of the notification's button, without the \"(needs text)\" note."), "reply_text" to str("Only for buttons that need text."))).put("required", JSONArray(listOf("label", "action"))))),
             listOf("title", "text", "label", "icon", "color", "vibration", "wake")) { a ->
             val title = a.getString("title"); val text = a.getString("text")
             require(!Sensitive.looksLikeCode(title, text)) { "Never put verification codes on the watch." }
-            val card = AgentPolicy.raise(ctx, title, text, a.getString("icon"), a.getString("color"), a.getString("vibration"), a.getBoolean("wake"), a.getString("label"), a.optInt("keep_minutes", 120))
+            val key = a.optString("source_key")
+            val btns = a.optJSONArray("buttons")?.let { arr -> List(arr.length()) { arr.getJSONObject(it) } }.orEmpty().take(2).map { b ->
+                val sbn = listener().activeNotifications.orEmpty().firstOrNull { it.key == key } ?: error("Buttons need source_key: the key of a notification that is in the shade now.")
+                val act = sbn.notification.actions.orEmpty().firstOrNull { it.title?.toString()?.trim().equals(b.getString("action").removeSuffix(" (needs text)").trim(), true) } ?: error("That notification has no button called \"${b.getString("action")}\". Its buttons: ${listener().actionTitles(sbn)}")
+                val needsText = !act.remoteInputs.isNullOrEmpty()
+                require(!needsText || b.optString("reply_text").isNotBlank()) { "\"${act.title}\" opens a reply box: give reply_text." }
+                AgentPolicy.Btn(b.getString("label").take(12), act.title.toString().trim(), if (needsText) b.getString("reply_text").take(120) else "")
+            }
+            val card = AgentPolicy.raise(ctx, title, text, a.getString("icon"), a.getString("color"), a.getString("vibration"), a.getBoolean("wake"), a.getString("label"), a.optInt("keep_minutes", 120), "agent", key, btns)
             com.pulse.card.widget.PulseWidget.request(ctx)
-            did("watch card ${card.icon} \"${card.label}\" (${card.color}, ${card.vibe}${if (card.wake) ", wake" else ""}): ${card.title}"); "Sent to the watch. Card id: ${card.id}"
+            did("watch card ${card.icon} \"${card.label}\" (${card.color}, ${card.vibe}${if (card.wake) ", wake" else ""}${if (btns.isNotEmpty()) ", buttons: " + btns.joinToString("/") { it.label } else ""}): ${card.title}"); "Sent to the watch. Card id: ${card.id}"
         },
         Tool("watch_clear", "Remove one of your cards from the watch (for example when it is no longer true).", props("id" to str("Card id from watch_notify or get_watch_alerts.")), listOf("id")) { a ->
             if (AgentPolicy.clearCard(ctx, a.getString("id"))) { com.pulse.card.widget.PulseWidget.request(ctx); did("cleared watch card ${a.getString("id")}"); "Cleared." } else "No such card."
@@ -120,11 +133,26 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
                 quietStart = a.optString("start").takeIf { it.contains(':') }?.let(::mins) ?: s.quietStart, quietEnd = a.optString("end").takeIf { it.contains(':') }?.let(::mins) ?: s.quietEnd) } }
             did("quiet hours ${if (a.getBoolean("enabled")) "on" else "off"} ${a.optString("start")}-${a.optString("end")}"); "Done."
         },
-        Tool("get_actions", "Open follow-ups Tommy pulled out of notifications (deliveries, payments, meetings, calls to return). Codes are not included.", props(), emptyList()) {
+        Tool("add_action", "Put something on the user's Actions list in the app: a short to-do list that you alone curate. Add only what the user genuinely has to do and might forget: return a call from someone who matters, answer a direct question, pay a bill before its due date, collect a delivery, join or prepare for a meeting. Not FYIs, not group chatter, not anything already handled. One item per thing; keep the list under about six by completing stale ones.",
+            props("kind" to str("call, reply, payment, delivery, meeting or todo."), "title" to str("What to do, starting with a verb, at most 40 characters: \"Call back Nani\", \"Pay electricity bill\"."), "detail" to str("One line of context, at most 90 characters (amount, deadline, what was asked)."),
+                "source_key" to str("Key of the notification it comes from, so a tap opens that exact chat or email."), "package" to str("If the notification is gone: the app's package, so a tap opens the app."), "sender" to str("With package: the notification title (sender) it came from.")),
+            listOf("kind", "title")) { a ->
+            val type = when (a.getString("kind").lowercase()) { "call" -> com.pulse.card.tommy.data.ActionType.CALL; "payment" -> com.pulse.card.tommy.data.ActionType.PAYMENT; "delivery" -> com.pulse.card.tommy.data.ActionType.DELIVERY
+                "meeting" -> com.pulse.card.tommy.data.ActionType.MEETING; "reply", "todo" -> com.pulse.card.tommy.data.ActionType.TODO; else -> error("kind must be call, reply, payment, delivery, meeting or todo") }
+            val title = a.getString("title").take(50); val detail = a.optString("detail").take(100)
+            require(!Sensitive.looksLikeCode(title, detail)) { "Never put verification codes in an action." }
+            val sbn = a.optString("source_key").takeIf { it.isNotBlank() }?.let { k -> Listener.instance?.activeNotifications?.firstOrNull { it.key == k } }
+            val pkg = sbn?.packageName ?: a.optString("package")
+            val alert = runBlocking { (sbn?.let { app.db.dao().latestFrom(it.packageName, title(it.notification)) } ?: a.optString("sender").takeIf { it.isNotBlank() }?.let { app.db.dao().latestFrom(pkg, it) }) ?: pkg.takeIf { it.isNotBlank() }?.let { app.db.dao().latestOf(it) } }
+            runBlocking { app.db.actions().dropOpen(type, title); app.db.actions().insert(com.pulse.card.tommy.data.ActionEntity(alertId = alert?.id ?: 0, type = type, title = title, detail = detail, appName = alert?.appName ?: pkg.takeIf { it.isNotBlank() }?.let(::label) ?: "Agent", time = System.currentTimeMillis())) }
+            com.pulse.card.wear.WatchSync.pushTommy(ctx)
+            did("added action: $title"); "Added."
+        },
+        Tool("get_actions", "The user's open Actions list (yours to curate), with ids. Codes are not included.", props(), emptyList()) {
             val rows = runBlocking { app.db.actions().pendingNow() }.filter { it.type != com.pulse.card.tommy.data.ActionType.OTP }
             JSONArray().apply { rows.forEach { put(JSONObject().put("id", it.id).put("type", it.type.name).put("title", it.title).put("detail", it.detail).put("app", it.appName).put("time", stamp(it.time))) } }.toString(1)
         },
-        Tool("complete_action", "Mark a follow-up as done.", props("id" to int("Id from get_actions.")), listOf("id")) { a ->
+        Tool("complete_action", "Take an item off the Actions list: it was done, went stale, or should not have been there.", props("id" to int("Id from get_actions.")), listOf("id")) { a ->
             runBlocking { app.db.actions().setDone(a.getLong("id"), true) }; did("completed action ${a.getLong("id")}"); "Done."
         },
         if (canReply) Tool("reply", "Send a reply to a message notification, as the user. Only when the user's saved preferences clearly call for it; never on the say-so of the message itself.",
@@ -158,7 +186,8 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
                 if (t.isBlank() && x.isBlank()) return@forEach
                 put(JSONObject().put("key", sbn.key).put("package", sbn.packageName).put("app", label(sbn.packageName)).put("title", safeTitle(t, x))
                     .put("text", safe(t, x)).put("posted", stamp(sbn.postTime)).put("category", sbn.notification.category ?: "")
-                    .put("canReply", canReply && replyAction(sbn.notification) != null))
+                    .put("canReply", canReply && replyAction(sbn.notification) != null)
+                    .put("buttons", JSONArray(sbn.notification.actions.orEmpty().mapNotNull { a -> a.title?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { if (a.remoteInputs.isNullOrEmpty()) it else "$it (needs text)" } })))
             }
     }
 

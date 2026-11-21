@@ -56,7 +56,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun tidyActions() = viewModelScope.launch { com.pulse.card.tommy.service.ActionCare.tidy(a) }
     /** Tap: go to where you deal with it, and count it as handled. */
     fun openAction(x: ActionEntity, done: (String) -> Unit) = viewModelScope.launch {
-        val what = com.pulse.card.tommy.service.ActionCare.open(a, x); if (!what.contains("not installed")) actions.setDone(x.id, true); done(what)
+        val what = com.pulse.card.tommy.service.ActionCare.open(a, x); if (what.startsWith("Opened") || what.startsWith("Ready") || what.startsWith("Code")) actions.setDone(x.id, true); done(what)
     }
 
     // Memory

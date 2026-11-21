@@ -33,7 +33,7 @@ object ActionCare {
         if (a.type == ActionType.OTP && a.payload.isNotEmpty()) {
             c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("code", a.payload)); return "Code copied"
         }
-        val alert = app.db.dao().get(a.alertId)
+        val alert = if (a.alertId > 0) app.db.dao().get(a.alertId) else null
         val pkg = alert?.pkg
         // Still in the shade: its own tap target goes straight to the conversation / email / event.
         val live = Listener.instance?.activeNotifications?.firstOrNull { it.packageName == pkg && it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == alert?.title }
@@ -50,6 +50,6 @@ object ActionCare {
             if (isPhone && start(Intent(Intent.ACTION_VIEW, CallLog.Calls.CONTENT_URI))) return "Opened your call log"
         }
         if (pkg != null) c.packageManager.getLaunchIntentForPackage(pkg)?.let { if (start(it)) return "Opened ${a.appName}" }
-        return "${a.appName} is not installed any more"
+        return if (pkg == null) "Nothing to open for this one" else "${a.appName} is not installed any more"
     }
 }

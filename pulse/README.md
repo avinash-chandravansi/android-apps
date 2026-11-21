@@ -98,3 +98,8 @@ Nothing reaches the watch unless the agent sends it. `watch_notify` composes a c
 The agent runs on a schedule, so two things keep the wrist timely: an `urgent` rule carries its own card look and fires the instant a matching notification arrives, and anything else Tommy or Gemini flags as urgent wakes the agent early (at most once every 4 minutes) to decide.
 
 Watch screens can be rendered without a watch: `gradle :wear:recordPaparazziDebug`.
+
+### Buttons on watch cards, and the Actions list
+
+- A watch card can carry up to two buttons (`source_key` + `buttons` in `watch_notify`, or `watch_buttons` on an urgent rule). Each is one of the source notification's own actions; tapping it on the watch sends `/pulse/act`, and the phone presses that action (`Listener.pressAction`), filling a reply box with the agent's canned text when the action needs one.
+- The Actions tab is curated by the agent (`add_action`, `complete_action`). Only verification codes are still pulled out locally, because the agent never sees codes.

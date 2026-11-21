@@ -28,7 +28,7 @@ class DebugReceiver : BroadcastReceiver() {
         fun card(n: Int, label: String, title: String, text: String, color: Int, vibe: String, wake: Boolean) =
             slide("dbg-$tag-$n", "", "alert", "TOMMY AGENT", title, text, label, wake, color).apply { putString("label", label); putString("vibe", vibe); putBoolean("wake", wake) }
         val list = arrayListOf(
-            card(1, "Visitor at gate", "NoBroker Hood", "Ramesh (delivery) is waiting for your approval at Gate 2.", 0xFFFFD166.toInt(), if (urgent) "triple" else "tap", urgent),
+            card(1, "Visitor at gate", "NoBroker Hood", "Ramesh (delivery) is waiting for your approval at Gate 2.", 0xFFFFD166.toInt(), if (urgent) "triple" else "tap", urgent).apply { putStringArrayList("buttons", arrayListOf("Approve", "Deny")) },
             card(2, "Call back", "Nani", "Called twice in the last hour. No message.", 0xFFF472B6.toInt(), "none", false),
         )
         Store.frozen = false

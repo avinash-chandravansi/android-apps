@@ -22,6 +22,8 @@ data class PriorityCount(val priority: Priority, val n: Int)
 interface AlertDao {
     @Insert suspend fun insert(a: AlertEntity): Long
     @Query("SELECT * FROM alerts WHERE id = :id") suspend fun get(id: Long): AlertEntity?
+    @Query("SELECT * FROM alerts WHERE pkg = :pkg AND title = :title ORDER BY time DESC LIMIT 1") suspend fun latestFrom(pkg: String, title: String): AlertEntity?
+    @Query("SELECT * FROM alerts WHERE pkg = :pkg ORDER BY time DESC LIMIT 1") suspend fun latestOf(pkg: String): AlertEntity?
 
     @Query("SELECT * FROM alerts WHERE archived = :archived ORDER BY time DESC LIMIT 500")
     fun observe(archived: Boolean): Flow<List<AlertEntity>>

@@ -121,9 +121,9 @@ private fun ScrollArc(pos: Float, n: Int, accent: Color) {
 }
 
 @Composable
-internal fun Pill(label: String, fill: Color, ink: Color, bold: Boolean = false, onClick: (() -> Unit)? = null) {
+internal fun Pill(label: String, fill: Color, ink: Color, bold: Boolean = false, small: Boolean = false, onClick: (() -> Unit)? = null) {
     BasicText(label, Modifier.clip(RoundedCornerShape(50)).background(fill).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-        .padding(horizontal = 15.dp, vertical = 6.dp), style = type(13, ink, if (bold) 600 else 500), maxLines = 1)
+        .padding(horizontal = if (small) 12.dp else 15.dp, vertical = if (small) 4.dp else 6.dp), style = type(if (small) 11 else 13, ink, if (bold) 600 else 500), maxLines = 1)
 }
 
 /** The card's picture in a soft glowing ring of its colour: the agent's emoji, or an app icon. */
@@ -154,15 +154,25 @@ internal fun SlidePage(s: WSlide, onSeen: (WSlide) -> Unit, onSnooze: ((WSlide) 
         }
         // Laid out for a round screen: narrow things (icon, label, buttons) at the top and bottom, the wide text across the middle.
         Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 13.dp, bottom = 13.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            CardIcon(s, 30, if (hot) 0.9f else 0.5f)
+            CardIcon(s, if (s.buttons.isEmpty()) 30 else 24, if (hot) 0.9f else 0.5f)
             Spacer(Modifier.height(4.dp))
             BasicText(s.label.ifBlank { s.eyebrow }.uppercase() + if (s.time.isNotEmpty()) "  ·  ${s.time}" else "", style = type(9, accent, 600, 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(5.dp))
             BasicText(s.title, style = type(16, Ink, 600, -0.2f, line = 19), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(1.dp))
-            BasicText(s.text, style = type(13, Color(0xFFD4D4D8), 400, line = 16), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            BasicText(s.text, style = type(13, Color(0xFFD4D4D8), 400, line = 16), maxLines = if (s.buttons.isEmpty()) 3 else 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(7.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (s.buttons.isNotEmpty()) {
+                // Act from the wrist: each button presses the notification's own action on the phone.
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    s.buttons.take(2).forEachIndexed { i, b -> Pill(b, if (i == 0) accent else accent.copy(alpha = 0.22f), if (i == 0) Color.Black else Ink, bold = true) { Link.act(ctx, s, i) } }
+                }
+                Spacer(Modifier.height(5.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("✓", Color.White.copy(alpha = 0.13f), Ink, small = true) { onSeen(s) }
+                    if (hot && onSnooze != null) Pill("Later", Color.White.copy(alpha = 0.13f), Ink, small = true) { onSnooze(s) }
+                }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (s.kind != "greeting") Pill(if (hot && onSnooze != null) "✓" else "✓  Got it", accent, Color.Black, bold = true) { onSeen(s) }
                 if (hot && onSnooze != null) Pill("Later", Color.White.copy(alpha = 0.13f), Ink) { onSnooze(s) }
             }
