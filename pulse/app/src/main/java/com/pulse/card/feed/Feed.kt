@@ -55,7 +55,19 @@ object Feed {
     /** You opened it, swiped it away, or read it in its app: it leaves the card at once. Nothing you have dealt with lingers. */
     fun dismissed(key: String) = items.update { l -> l.filter { it.key != key } }
 
-    fun prune() = items.update { l -> l.filter { it.active || System.currentTimeMillis() - it.time < KEEP_DISMISSED_MS } }
+    /**
+     * How long something may stay on the card. A notification you never swipe away stays in the shade for days; the card is for what is current,
+     * so it lets go by itself: messages and missed calls after [KEEP_PEOPLE_MS], everything else after [KEEP_OTHER_MS]. What is playing stays while it plays.
+     */
+    private const val KEEP_PEOPLE_MS = 8 * 3600_000L
+    private const val KEEP_OTHER_MS = 3 * 3600_000L
+    fun fresh(i: FeedItem, now: Long = System.currentTimeMillis()) = when (i.kind) {
+        Kind.MEDIA -> true
+        Kind.MESSAGE, Kind.CALL -> now - i.time < KEEP_PEOPLE_MS
+        else -> now - i.time < KEEP_OTHER_MS
+    }
+
+    fun prune(now: Long = System.currentTimeMillis()) = items.update { l -> l.filter { fresh(it, now) && (it.active || now - it.time < KEEP_DISMISSED_MS) } }
 
     // ---------- parsing ----------
 

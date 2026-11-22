@@ -75,13 +75,15 @@ object Slides {
         val agentOnly = com.pulse.card.agent.Agent.active()
         fun priority(it: FeedItem) = when (learned(it)) { "urgent" -> Ai.URGENT; null -> note(it, s)?.priority ?: Ai.NORMAL; else -> Ai.NORMAL }
         return feed.filter { it.pkg !in s.excluded }
+            .filter { Feed.fresh(it, now) }                                             // old news leaves the card by itself, even if it is still in the shade
             .filter { !(it.muted && s.show == com.pulse.card.data.Show.IMPORTANT) }   // Tommy muted it
             .filter { learned(it) !in setOf("quiet", "mute") }                          // your agent learned this is noise
             .filter { !Sensitive.looksLikeCode(it) }                                    // verification codes never go on the widget or the watch
-            .filter { s.show == com.pulse.card.data.Show.ALL || it.kind == Kind.MEDIA || tommyAllows(it) }   // promos, gate logs, chatter: never on the card
+            .filter { s.show == com.pulse.card.data.Show.ALL || it.kind == Kind.MEDIA || it.pkg == ContextBridge.CLIENT || tommyAllows(it) }   // promos, gate logs, chatter: never on the card
             // With the agent on, the card shows only what the agent has read and written up. A raw notification never appears here:
             // it waits for the agent's next wake-up, and shows with the agent's own line, or not at all.
-            .filter { it.kind == Kind.MEDIA || !agentOnly || com.pulse.card.agent.AgentNotes.get(it) != null }
+            // (What the Avinash Claude agent sends is already an agent's own words, so it shows as it is.)
+            .filter { it.kind == Kind.MEDIA || !agentOnly || it.pkg == ContextBridge.CLIENT || com.pulse.card.agent.AgentNotes.get(it) != null }
             .filter { com.pulse.card.agent.AgentNotes.get(it)?.priority != Ai.LOW }                // your agent read it: not worth a card
             // No repeats: one slide per chat / sender (the latest), and one per identical text (mirrored or re-posted).
             .sortedByDescending { it.time }

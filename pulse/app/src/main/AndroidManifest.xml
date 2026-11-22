@@ -43,5 +43,8 @@
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
         </service>
+
+        <!-- Read-only, masked, encrypted inbox for the Avinash Claude app only (checked by package and signing key in ContextBridge). -->
+        <provider android:name=".feed.ContextBridge" android:authorities="com.pulse.card.context" android:exported="true" />
     </application>
 </manifest>

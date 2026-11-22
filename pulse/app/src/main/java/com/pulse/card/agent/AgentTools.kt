@@ -144,6 +144,24 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
         Tool("watch_clear", "Remove one of your cards from the watch (for example when it is no longer true).", props("id" to str("Card id from watch_notify or get_watch_alerts.")), listOf("id")) { a ->
             if (AgentPolicy.clearCard(ctx, a.getString("id"))) { com.pulse.card.widget.PulseWidget.request(ctx); did("cleared watch card ${a.getString("id")}"); "Cleared." } else "No such card."
         },
+        Tool("get_card", "What the phone's home-screen card shows the user right now: each slide with its id, app, who or what, the line shown, the suggested next step and when it arrived. Use it to find slides that are no longer true.",
+            props(), emptyList()) {
+            val feed = Feed.items.value.associateBy { it.key }
+            JSONArray().apply { com.pulse.card.feed.Slides.build(ctx, app.prefs.now()).filter { it.id in feed || it.id.startsWith("agent:") }.forEach { s ->
+                put(JSONObject().put("id", s.id).put("app", s.eyebrow).put("title", s.title).put("text", s.text).put("next_step", s.badge ?: "")
+                    .put("arrived", feed[s.id]?.let { stamp(it.time) } ?: s.time).put("yours", s.id.startsWith("agent:")))
+            } }.toString(1)
+        },
+        Tool("card_done", "Take slides off the phone's card (and the watch) because the user has already dealt with what they ask for. The notification itself stays in the shade and in the inbox. " +
+            "Only with evidence from another notification or the history, never on a guess.",
+            props("ids" to strs("Slide ids from get_card."), "why" to str("One line: the evidence that it is handled, for example \"payment confirmation from the bank at 14:02\".")), listOf("ids", "why")) { a ->
+            val ids = a.getJSONArray("ids").let { arr -> List(arr.length()) { arr.getString(it) } }
+            val feed = Feed.items.value.associateBy { it.key }
+            val done = ids.filter { id -> if (id.startsWith("agent:")) AgentPolicy.clearCard(ctx, id) else feed[id]?.also { AgentNotes.put(ctx, it, "Handled: " + a.optString("why"), null, com.pulse.card.feed.Ai.LOW); Feed.remove(id); AgentPolicy.clearBySource(ctx, id) } != null }
+            if (done.isNotEmpty()) com.pulse.card.widget.PulseWidget.request(ctx)
+            done.forEach { id -> did("card done: ${feed[id]?.let { "${it.app}: ${it.title.take(40)}" } ?: id} (${a.optString("why").take(120)})") }
+            "Removed ${done.size} of ${ids.size}." + if (done.size < ids.size) " Not on the card: ${ids - done.toSet()}" else ""
+        },
         Tool("get_watch_alerts", "The cards on the watch right now, and everything that reached the watch recently (from you, or from one of your urgent rules firing). Review these every run: each one interrupted the user, so decide whether it deserved to.",
             props("hours" to int("How far back, default 24.")), emptyList()) { a ->
             "On the watch now: " + JSONArray().apply { AgentPolicy.liveAlerts().forEach { put(JSONObject().put("id", it.id).put("label", it.label).put("title", it.title).put("from", it.source).put("since", stamp(it.time))) } }.toString() + "\nRecent: " +

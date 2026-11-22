@@ -129,12 +129,15 @@ class Listener : NotificationListenerService() {
             val agentJudges = com.pulse.card.agent.Agent.active() && s.holdUpdates
             val yours = guess.source in setOf(com.pulse.card.tommy.data.Source.BLACKLIST, com.pulse.card.tommy.data.Source.WHITELIST, com.pulse.card.tommy.data.Source.REGEX,
                 com.pulse.card.tommy.data.Source.MEMORY, com.pulse.card.tommy.data.Source.AGENT)
-            val d = if (agentJudges && !guess.passed && !yours) guess.copy(passed = true, buzz = false, reason = "Held for your agent to read.") else guess
+            // Avinash Claude is the user's other agent: what it sends was already judged worth an interruption. Never muted, never held.
+            val partner = pkg == ContextBridge.CLIENT
+            val d = if (partner) guess.copy(passed = true, buzz = true, reason = "From your Avinash Claude agent.")
+                else if (agentJudges && !guess.passed && !yours) guess.copy(passed = true, buzz = false, reason = "Held for your agent to read.") else guess
             if (d.passed && d.priority == com.pulse.card.tommy.data.Priority.URGENT) CloudBatch.kick(this@Listener, fast = true)   // let Gemini confirm it now
             // Tommy decides what buzzes: only what passed, not follow-ups/repeats, and not updates of a notification that asked to alert once.
             // With the agent on, everything waits for its next wake-up, where it is read properly, except what must not wait:
             // your bypass apps (always-alert and protected), calls, verification codes, calendar reminders and alarms, and the agent's own urgent rules.
-            val bypass = pkg in s.whitelist || pkg in com.pulse.card.agent.AgentPolicy.protectedApps
+            val bypass = partner || pkg in s.whitelist || pkg in com.pulse.card.agent.AgentPolicy.protectedApps
             val cannotWait = bypass || Sensitive.looksLikeCode(title, text) || n.category in setOf(Notification.CATEGORY_CALL, Notification.CATEGORY_MISSED_CALL, Notification.CATEGORY_ALARM, Notification.CATEGORY_EVENT, Notification.CATEGORY_REMINDER, Notification.CATEGORY_NAVIGATION) ||
                 (d.source == com.pulse.card.tommy.data.Source.AGENT && d.priority == com.pulse.card.tommy.data.Priority.URGENT)
             val hold = if (agentJudges) d.passed && !cannotWait && !update else d.hold
