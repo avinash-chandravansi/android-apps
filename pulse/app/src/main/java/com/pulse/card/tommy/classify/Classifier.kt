@@ -76,7 +76,7 @@ class ClassifierPipeline(ctx: Context, private val settings: SettingsRepo, priva
         }
 
         val v = rules.classify(n)
-        if (v.confident || s.engine != Engine.NANO) return d(v.priority, Source.RULES, v.reason, deferrable = v.deferrable)
+        if (v.confident || s.engine != Engine.NANO || com.pulse.card.agent.AiMode.off) return d(v.priority, Source.RULES, v.reason, deferrable = v.deferrable)
         val ai = nano.classify(n)
         return if (ai != null) d(ai.priority, Source.NANO, ai.reason) else d(v.priority, Source.RULES, v.reason, deferrable = v.deferrable)
     }

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pulse.card.agent.Agent
 import com.pulse.card.agent.AgentPolicy
+import com.pulse.card.agent.AiMode
 import com.pulse.card.tommy.data.AlertEntity
 import com.pulse.card.tommy.data.Priority
 import java.text.SimpleDateFormat
@@ -54,10 +55,12 @@ fun HomeScreen(vm: MainViewModel, openAgent: () -> Unit, openActions: () -> Unit
     val pending by vm.pendingActions.collectAsStateWithLifecycle()
     val agent by Agent.prefs.collectAsStateWithLifecycle()
     val policy by AgentPolicy.version.collectAsStateWithLifecycle()
+    val aiV by AiMode.version.collectAsStateWithLifecycle()
     val active = remember { listenerEnabled(ctx) }
     val flashes = remember(policy, today.total) { AgentPolicy.recentFlashes(Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }.timeInMillis).size }
     HomeContent(active, s.paused, today, week, top, latest, trend, hours, pending, agent, remember(policy) { AgentPolicy.rules.size }, flashes,
-        { on -> vm.update { it.copy(paused = !on) } }, openAgent, openActions, vm::relabel)
+        { on -> vm.update { it.copy(paused = !on) } }, openAgent, openActions, vm::relabel,
+        aiOff = remember(aiV) { AiMode.off }, aiBySaver = remember(aiV) { AiMode.offBySaver }, setAiOff = { AiMode.set(ctx.applicationContext, it) })
 }
 
 /** Everything Home shows, as plain values (also drawn by the screenshot tests). */
@@ -65,7 +68,8 @@ fun HomeScreen(vm: MainViewModel, openAgent: () -> Unit, openActions: () -> Unit
 @Composable
 fun HomeContent(active: Boolean, paused: Boolean, today: Stats, week: Stats, top: List<com.pulse.card.tommy.data.AppCount>, latest: List<AlertEntity>, trend: List<Pair<Int, Int>>, hours: IntArray,
                 pending: Int, agent: com.pulse.card.agent.AgentPrefs, rules: Int, flashes: Int, setActive: (Boolean) -> Unit, openAgent: () -> Unit, openActions: () -> Unit, relabel: (AlertEntity, Priority) -> Unit,
-                now: Long = System.currentTimeMillis(), list: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState()) {
+                now: Long = System.currentTimeMillis(), list: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+                aiOff: Boolean = false, aiBySaver: Boolean = false, setAiOff: (Boolean) -> Unit = {}) {
     val ctx = LocalContext.current
     var detail by remember { mutableStateOf<AlertEntity?>(null) }
     val hour = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY)
@@ -110,6 +114,8 @@ fun HomeContent(active: Boolean, paused: Boolean, today: Stats, week: Stats, top
             }
         }
 
+        // One switch for all of Tommy's AI: off saves battery (travel), on brings everything back as it was.
+        item { AiSwitch(aiOff, aiBySaver, setAiOff) }
         if (pending > 0) item {
             LinkRow(Icons.Filled.TaskAlt, "$pending thing${if (pending == 1) "" else "s"} to act on", "Deliveries, payments, meetings and calls to return", openActions)
         }
@@ -120,14 +126,14 @@ fun HomeContent(active: Boolean, paused: Boolean, today: Stats, week: Stats, top
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Your agent", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                        Text(when { !agent.enabled -> "Asleep · schedule is off"; agent.lastRun > 0 -> "Woke ${fmtTime(agent.lastRun)} · every ${if (agent.intervalMin < 60) "${agent.intervalMin} min" else "${agent.intervalMin / 60} h"}"; else -> "Waiting for its first run" },
+                        Text(when { aiOff -> "Off · AI is switched off to save battery"; !agent.enabled -> "Asleep · schedule is off"; agent.lastRun > 0 -> "Woke ${fmtTime(agent.lastRun)} · every ${if (agent.intervalMin < 60) "${agent.intervalMin} min" else "${agent.intervalMin / 60} h"}"; else -> "Waiting for its first run" },
                             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (rules > 0) Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)) {
                         Text("$rules learned", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                if (agent.lastSummary.isNotBlank()) Text(agent.lastSummary, Modifier.padding(top = 12.dp), color = if (agent.lastOk) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f) else MaterialTheme.colorScheme.error,
+                if (agent.lastSummary.isNotBlank() && !aiOff) Text(agent.lastSummary, Modifier.padding(top = 12.dp), color = if (agent.lastOk) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f) else MaterialTheme.colorScheme.error,
                     fontSize = 14.sp, lineHeight = 20.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -253,6 +259,24 @@ private fun Metric(value: String, label: String, color: Color) = Row(verticalAli
 private fun Figure(value: String, label: String, modifier: Modifier = Modifier) = Column(modifier) {
     Text(value, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp)
     Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+}
+
+/** Tommy's AI on or off, with what that means right under it. Shared by Home and the Agent tab. */
+@Composable
+fun AiSwitch(off: Boolean, bySaver: Boolean, setOff: (Boolean) -> Unit) {
+    val on = !off
+    Panel(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).clickable { setOff(on) }, tonal = off) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconDisc(if (on) Icons.Filled.AutoAwesome else Icons.Filled.BatterySaver, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (on) "AI is on" else "AI is off", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                Text(when { bySaver -> "Paused while Battery Saver is on"; on -> "Claude reads and sorts your notifications"; else -> "Saving battery · rules only, nothing waits" },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Switch(on, { v -> setOff(!v) })
+        }
+    }
 }
 
 @Composable

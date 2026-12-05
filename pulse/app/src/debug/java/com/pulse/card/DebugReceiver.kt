@@ -71,6 +71,14 @@ class DebugReceiver : BroadcastReceiver() {
                     Log.i("TommyAgent", "agent active=${com.pulse.card.agent.Agent.active()}; feed has ${com.pulse.card.feed.Feed.items.value.count { it.active }} live notifications from " + com.pulse.card.feed.Feed.items.value.filter { it.active }.map { it.app }.distinct())
                     com.pulse.card.feed.Slides.build(ctx, st).forEach { Log.i("TommyAgent", "slide: ${it.kind} | ${it.eyebrow} | by agent=${it.ai || it.emoji != null || it.id.startsWith("agent:")}") }
                 }
+                // AI mode for testing: -e off true|false
+                "com.pulse.card.DEBUG_AI_MODE" -> com.pulse.card.agent.AiMode.set(ctx, i.getStringExtra("off") == "true")
+                // Classify a made-up notification as if it came from -e pkg (nothing is posted or stored): which rule wins, AI on or off.
+                "com.pulse.card.DEBUG_CLASSIFY" -> kotlinx.coroutines.runBlocking {
+                    val inc = com.pulse.card.tommy.classify.Incoming(i.getStringExtra("pkg").orEmpty(), "test", i.getStringExtra("title").orEmpty(), i.getStringExtra("text").orEmpty(), null)
+                    val d = (ctx as App).pipeline.classify(inc)
+                    Log.i("TommyAgent", "classify (AI off=${com.pulse.card.agent.AiMode.off}) ${inc.pkg}: ${d.priority} passed=${d.passed} source=${d.source} | ${d.reason.take(80)}")
+                }
                 "com.pulse.card.DEBUG_AGENT_RUN" -> kotlinx.coroutines.runBlocking { Log.i("TommyAgent", "summary: " + com.pulse.card.agent.Agent.run(ctx, force = true)) }
                 "com.pulse.card.DEBUG_RETRIAGE" -> com.pulse.card.feed.Listener.instance?.retriageShade()
                 "com.pulse.card.DEBUG_POCKET_CHECK" -> Log.i("UrgentAlert", "debug pocket check: ${LayingDetector.read(ctx) ?: "no sensor data"}")

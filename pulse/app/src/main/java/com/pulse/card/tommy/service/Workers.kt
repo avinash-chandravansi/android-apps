@@ -14,7 +14,7 @@ class DigestWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) 
         val items = app.db.dao().undigested()
         if (items.isEmpty()) return Result.success()
         val lines = items.map { "${it.appName}: ${it.title} – ${it.text.take(80)}" }
-        val summary = (if (s.engine == com.pulse.card.tommy.data.Engine.NANO) app.pipeline.nano.summarise(lines) else null)
+        val summary = (if (s.engine == com.pulse.card.tommy.data.Engine.NANO && !com.pulse.card.agent.AiMode.off) app.pipeline.nano.summarise(lines) else null)
             ?: items.groupBy { it.appName }.entries.sortedByDescending { it.value.size }.take(3)
                 .joinToString(" · ") { "${it.value.size} from ${it.key}" }
         Notifier.digest(applicationContext, items.size, summary, items.map { it.appName }.distinct().take(6))

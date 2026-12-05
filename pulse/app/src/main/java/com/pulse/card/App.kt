@@ -20,6 +20,6 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Ai.init(this); Summarizer.watchScreen(this); Notifier.ensureChannels(this)
-        com.pulse.card.agent.Agent.load(this)
+        com.pulse.card.agent.AiMode.load(this); com.pulse.card.agent.Agent.load(this)
     }
 }

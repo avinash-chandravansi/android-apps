@@ -97,7 +97,18 @@ private fun Overview(p: AgentPrefs, usable: Boolean, running: Boolean, go: (Pane
     var open by remember { mutableStateOf<File?>(null) }
     LaunchedEffect(running, p.lastRun) { withContext(Dispatchers.IO) { runs = Agent.recentRuns(ctx, 6) } }
 
+    val aiV by AiMode.version.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { key(aiV) {
+            AiSwitch(AiMode.off, AiMode.offBySaver) { AiMode.set(ctx, it) }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { AiMode.setFollowSaver(ctx, !AiMode.followSaver) }.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Pause with Battery Saver", fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text("AI switches itself off whenever your phone's Battery Saver is on. There is also a Tommy AI tile for Quick Settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp)
+                }
+                Switch(AiMode.followSaver, { AiMode.setFollowSaver(ctx, it) })
+            }
+        } }
         if (!usable) item {
             Panel(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).clickable { go(Pane.Setup) }, tonal = true) {
                 Text("Finish setting up", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
@@ -109,7 +120,7 @@ private fun Overview(p: AgentPrefs, usable: Boolean, running: Boolean, go: (Pane
                 IconDisc(Icons.Filled.SmartToy, if (p.enabled && usable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(when { running -> "Working…"; !usable -> "Not set up"; p.enabled -> "On watch"; else -> "Asleep" }, fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
+                    Text(when { running -> "Working…"; AiMode.off -> "Off"; !usable -> "Not set up"; p.enabled -> "On watch"; else -> "Asleep" }, fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
                     Text(when { !p.enabled -> "Schedule is off"; p.lastRun > 0 -> "Last woke ${fmtTime(p.lastRun)}"; else -> "Waiting for its first run" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 }
                 Switch(p.enabled && usable, { v -> if (usable) Agent.update(ctx) { it.copy(enabled = v) } }, enabled = usable)
@@ -118,8 +129,8 @@ private fun Overview(p: AgentPrefs, usable: Boolean, running: Boolean, go: (Pane
             if (p.lastSummary.isNotBlank()) Text(p.lastSummary, Modifier.padding(top = 12.dp), fontSize = 14.sp, lineHeight = 20.sp,
                 color = if (p.lastOk) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f) else MaterialTheme.colorScheme.error)
             Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ GlobalScope.launch { Agent.run(ctx, force = true) } }, enabled = usable && !running) { Text("Run now") }
-                OutlinedButton({ GlobalScope.launch { Agent.learn(ctx) } }, enabled = usable && !running) { Text("Learn from history") }
+                Button({ GlobalScope.launch { Agent.run(ctx, force = true) } }, enabled = usable && !running && !AiMode.off) { Text("Run now") }
+                OutlinedButton({ GlobalScope.launch { Agent.learn(ctx) } }, enabled = usable && !running && !AiMode.off) { Text("Learn from history") }
             }
         } }
 

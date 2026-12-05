@@ -69,7 +69,7 @@ object Agent {
 
     fun schedule(c: Context) {
         val wm = WorkManager.getInstance(c); val s = prefs.value
-        if (!s.enabled) { wm.cancelUniqueWork("agent"); wm.cancelUniqueWork("agent-cleanup"); return }
+        if (!s.enabled || AiMode.off) { wm.cancelUniqueWork("agent"); if (!s.enabled) wm.cancelUniqueWork("agent-cleanup"); return }
         val net = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
         wm.enqueueUniquePeriodicWork("agent", ExistingPeriodicWorkPolicy.UPDATE,
             PeriodicWorkRequestBuilder<AgentWorker>(s.intervalMin.coerceAtLeast(15).toLong(), TimeUnit.MINUTES).setConstraints(net).build())
@@ -164,7 +164,7 @@ object Agent {
         """.trimMargin()
 
     /** The agent is set up and scheduled: Tommy then holds ordinary notifications for its next wake-up instead of judging them itself. */
-    fun active() = prefs.value.let { it.enabled && it.token.isNotBlank() } && Sandbox.state.value.stage == Sandbox.Stage.READY
+    fun active() = !AiMode.off && prefs.value.let { it.enabled && it.token.isNotBlank() } && Sandbox.state.value.stage == Sandbox.Stage.READY
 
     private var soon: kotlinx.coroutines.Job? = null
     /** Held notifications just came back: wake the agent to read them (a few seconds later, so the whole batch is in). */
@@ -186,7 +186,7 @@ object Agent {
     @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
     fun wakeForUrgent(c: Context, app: String, title: String) {
         val p = prefs.value; val now = System.currentTimeMillis()
-        if (!p.enabled || p.token.isBlank() || running.value || now - lastUrgentWake < URGENT_GAP_MS) return
+        if (AiMode.off || !p.enabled || p.token.isBlank() || running.value || now - lastUrgentWake < URGENT_GAP_MS) return
         lastUrgentWake = now
         android.util.Log.i("TommyAgent", "early wake: $app looks urgent")
         val ctx = c.applicationContext
@@ -236,6 +236,7 @@ object Agent {
 
     suspend fun run(c: Context, force: Boolean, urgent: String? = null, learn: Boolean = false): String {
         val ctx = c.applicationContext; val app = ctx as App
+        if (AiMode.off) return "AI is off, so the agent did not run."
         if (!lock.tryLock()) return "Already running."
         running.value = true
         try {
