@@ -39,7 +39,7 @@ object AiMode {
     fun load(c: Context) {
         val ctx = c.applicationContext; app = ctx
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        manualOff = p.getBoolean("off", false); followSaver = p.getBoolean("followSaver", false)
+        manualOff = p.getBoolean("off", false); followSaver = p.getBoolean("followSaver", true)
         // Battery Saver turning on or off changes the effective state when following it.
         runCatching {
             ContextCompat.registerReceiver(ctx, object : BroadcastReceiver() {

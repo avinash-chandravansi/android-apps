@@ -131,7 +131,11 @@ class Listener : NotificationListenerService() {
                 com.pulse.card.tommy.data.Source.MEMORY, com.pulse.card.tommy.data.Source.AGENT)
             // Avinash Claude is the user's other agent: what it sends was already judged worth an interruption. Never muted, never held.
             val partner = pkg == ContextBridge.CLIENT
+            // AI off (by the switch or Battery Saver): nothing waits for a review that will not happen, and Tommy's built-in guesses remove nothing.
+            // Only learned rules and your own choices act; everything else arrives at once, silently if the guess was "low".
+            val aiOff = com.pulse.card.agent.AiMode.off
             val d = if (partner) guess.copy(passed = true, buzz = true, reason = "From your Avinash Claude agent.")
+                else if (aiOff && !guess.passed && !yours) guess.copy(passed = true, buzz = false, hold = false, reason = "AI is off: only learned rules remove notifications.")
                 else if (agentJudges && !guess.passed && !yours) guess.copy(passed = true, buzz = false, reason = "Held for your agent to read.") else guess
             if (d.passed && d.priority == com.pulse.card.tommy.data.Priority.URGENT) CloudBatch.kick(this@Listener, fast = true)   // let Gemini confirm it now
             // Tommy decides what buzzes: only what passed, not follow-ups/repeats, and not updates of a notification that asked to alert once.
@@ -140,7 +144,7 @@ class Listener : NotificationListenerService() {
             val bypass = partner || pkg in s.whitelist || pkg in com.pulse.card.agent.AgentPolicy.protectedApps
             val cannotWait = bypass || Sensitive.looksLikeCode(title, text) || n.category in setOf(Notification.CATEGORY_CALL, Notification.CATEGORY_MISSED_CALL, Notification.CATEGORY_ALARM, Notification.CATEGORY_EVENT, Notification.CATEGORY_REMINDER, Notification.CATEGORY_NAVIGATION) ||
                 (d.source == com.pulse.card.tommy.data.Source.AGENT && d.priority == com.pulse.card.tommy.data.Priority.URGENT)
-            val hold = if (agentJudges) d.passed && !cannotWait && !update else d.hold
+            val hold = if (aiOff) false else if (agentJudges) d.passed && !cannotWait && !update else d.hold
             // The watch: only the agent reaches it. One of its urgent rules matched -> its card goes out now; otherwise, if this looks urgent, wake the agent to decide.
             if (d.passed && !hold && d.priority == com.pulse.card.tommy.data.Priority.URGENT && !update && !com.pulse.card.feed.Sensitive.looksLikeCode(title, text)) {
                 val rule = com.pulse.card.agent.AgentPolicy.match(pkg, title, text)
@@ -182,7 +186,8 @@ class Listener : NotificationListenerService() {
                 val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
                 val inc = Incoming(sbn.packageName, Feed.appLabel(this@Listener, sbn.packageName), title, text, sbn.notification.category)
                 val d = app.pipeline.classify(inc, now)
-                if (!d.passed) { mutedByTommy.add(sbn.key); Feed.markMuted(sbn.key); cancelNotification(sbn.key); android.util.Log.i("TommyAlert", "retriage removed: ${inc.appName} (${d.reason})") }
+                val mine = d.source in setOf(com.pulse.card.tommy.data.Source.BLACKLIST, com.pulse.card.tommy.data.Source.REGEX, com.pulse.card.tommy.data.Source.MEMORY, com.pulse.card.tommy.data.Source.AGENT)
+                if (!d.passed && (mine || !com.pulse.card.agent.AiMode.off)) { mutedByTommy.add(sbn.key); Feed.markMuted(sbn.key); cancelNotification(sbn.key); android.util.Log.i("TommyAlert", "retriage removed: ${inc.appName} (${d.reason})") }
             }
             PulseWidget.request(this@Listener)
         }

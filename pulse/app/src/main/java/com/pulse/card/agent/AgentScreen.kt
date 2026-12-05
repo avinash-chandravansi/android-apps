@@ -104,7 +104,7 @@ private fun Overview(p: AgentPrefs, usable: Boolean, running: Boolean, go: (Pane
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { AiMode.setFollowSaver(ctx, !AiMode.followSaver) }.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Pause with Battery Saver", fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                    Text("AI switches itself off whenever your phone's Battery Saver is on. There is also a Tommy AI tile for Quick Settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp)
+                    Text("AI switches itself off whenever your phone's Battery Saver is on: nothing is held, only learned rules apply. There is also a Tommy AI tile for Quick Settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp)
                 }
                 Switch(AiMode.followSaver, { AiMode.setFollowSaver(ctx, it) })
             }

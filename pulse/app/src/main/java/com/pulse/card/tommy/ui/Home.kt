@@ -271,7 +271,7 @@ fun AiSwitch(off: Boolean, bySaver: Boolean, setOff: (Boolean) -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(if (on) "AI is on" else "AI is off", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                Text(when { bySaver -> "Paused while Battery Saver is on"; on -> "Claude reads and sorts your notifications"; else -> "Saving battery · rules only, nothing waits" },
+                Text(when { bySaver -> "Paused while Battery Saver is on"; on -> "Claude reads and sorts your notifications"; else -> "Saving battery · learned rules only, nothing waits" },
                     color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Switch(on, { v -> setOff(!v) })
