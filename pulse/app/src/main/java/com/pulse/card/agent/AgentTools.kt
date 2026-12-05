@@ -12,6 +12,7 @@ import com.pulse.card.App
 import com.pulse.card.feed.Feed
 import com.pulse.card.feed.Listener
 import com.pulse.card.feed.Sensitive
+import com.pulse.card.feed.Receipt
 import com.pulse.card.tommy.data.Priority
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -63,24 +64,36 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
             props("title" to str("At most 50 characters."), "text" to str("At most 300 characters."), "urgent" to bool("True also buzzes the phone. This is the phone only; use watch_notify for the watch.")), listOf("title", "text")) { a ->
             notifyUser(a.getString("title").take(60), a.getString("text").take(400), a.optBoolean("urgent")); "Shown."
         },
-        Tool("summarize", "Write what the phone's card (the home-screen widget) shows for notifications you are leaving in the shade. One entry per notification. This replaces the notification's raw text on the card, so make each line specific: who, what, by when.",
+        Tool("summarize", "Record your verdict on notifications you are leaving in the shade, one entry per notification, and choose which few become a slide on the phone's card (the home-screen widget). Nothing reaches the card unless you set on_card true here: the app never makes a slide by itself. " +
+            "on_card false means you have read it and it does not need the user (it will not be shown to you as unread again). on_card true makes a slide with your line, so make it specific: who, what, by when.",
             props("items" to JSONObject().put("type", "array").put("description", "One per notification.").put("items", JSONObject().put("type", "object").put("properties", props(
                 "key" to str("Key from get_notifications."), "line" to str("At most 110 characters, specific and complete. No verification codes."),
-                "next_step" to str("One or two words, or empty: Reply, Call back, Pay, Approve, Join, Track..."), "importance" to str("high (the card pulses), normal, or low (keep it off the card)."))).put("required", JSONArray(listOf("key", "line"))))), listOf("items")) { a ->
-            val arr = a.getJSONArray("items"); var n = 0
+                "on_card" to bool("True only if, after reading it in context, the user would want to be told about this now. Most notifications are false."),
+                "why" to str("Required with on_card true: what you checked (the thread, the history, your notes) and why the user needs this now. Kept in the run log."),
+                "next_step" to str("One or two words, or empty: Reply, Call back, Pay, Approve, Join, Track..."), "importance" to str("With on_card true: high (the card pulses) or normal."))).put("required", JSONArray(listOf("key", "line", "on_card"))))), listOf("items")) { a ->
+            val arr = a.getJSONArray("items"); var n = 0; var shown = 0; val refused = mutableListOf<String>()
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i); val item = Feed.items.value.firstOrNull { it.key == o.getString("key") } ?: continue
                 val line = o.getString("line"); if (Sensitive.looksLikeCode(item.title, line) || Sensitive.looksLikeCode(item)) continue
-                AgentNotes.put(ctx, item, line, o.optString("next_step"), when (o.optString("importance").lowercase()) { "high" -> com.pulse.card.feed.Ai.URGENT; "low" -> com.pulse.card.feed.Ai.LOW; else -> com.pulse.card.feed.Ai.NORMAL }); n++
+                // A payment that already went through is a record, not something to act on: noted, kept off the card.
+                if (Receipt.looks(item)) { AgentNotes.put(ctx, item, line, null, com.pulse.card.feed.Ai.LOW); n++; continue }
+                // A slide is the agent's deliberate choice: asked for, with a reason, and only a few at a time. Everything else is read and kept off the card.
+                val want = o.optBoolean("on_card", false) && o.optString("importance").lowercase() != "low"
+                if (want && o.optString("why").trim().length < 15) { refused += "${item.app}: on_card needs why (what you checked and why the user needs it now)"; continue }
+                if (want && shown >= MAX_SLIDES_PER_RUN) { refused += "${item.app}: already $MAX_SLIDES_PER_RUN slides this run; keep only the ones that matter most"; AgentNotes.put(ctx, item, line, null, com.pulse.card.feed.Ai.LOW); n++; continue }
+                if (!want) { AgentNotes.put(ctx, item, line, null, com.pulse.card.feed.Ai.LOW); n++; continue }
+                AgentNotes.put(ctx, item, line, o.optString("next_step"), if (o.optString("importance").lowercase() == "high") com.pulse.card.feed.Ai.URGENT else com.pulse.card.feed.Ai.NORMAL); n++; shown++
+                did("card slide: ${item.app}: ${item.title.take(40)} (${o.optString("why").take(140)})")
             }
             com.pulse.card.widget.PulseWidget.request(ctx)
-            did("summarised $n notification${if (n == 1) "" else "s"} for the card"); "Saved $n of ${arr.length()}." + if (n < arr.length()) " The rest are gone, or contain a verification code." else ""
+            did("read $n notification${if (n == 1) "" else "s"}, $shown on the card"); "Saved $n of ${arr.length()}; $shown on the card." + (if (refused.isNotEmpty()) " Refused: ${refused.joinToString("; ")}." else "") + if (n + refused.size < arr.length()) " The rest are gone, or contain a verification code." else ""
         },
         Tool("alert_phone", "Interrupt the user on the phone about one notification. fullscreen true: a full-screen alert on the lock screen plus a strong buzz, for what cannot wait. fullscreen false: one ordinary buzz. The lock screen shows only the app and your short label (other people can see it); the details are behind the unlock.",
             props("key" to str("Key from get_notifications."), "label" to str("At most 24 characters, safe for anyone to read: \"Payment failed\", \"Visitor waiting\", \"Boss needs reply\"."), "fullscreen" to bool("True for a full-screen lock-screen alert; false for a single buzz."), "why" to str("Short reason, kept in the run log.")),
             listOf("key", "label", "fullscreen")) { a ->
             val item = Feed.items.value.firstOrNull { it.key == a.getString("key") } ?: error("No such notification in the shade.")
             require(!Sensitive.looksLikeCode(item)) { "Never alert about verification codes." }
+            require(!Receipt.looks(item)) { RECEIPT }
             val label = a.getString("label").take(28)
             if (a.getBoolean("fullscreen")) com.pulse.card.alert.UrgentAlert.show(ctx, item, label) else com.pulse.card.tommy.service.Alerter.alert(ctx, Priority.IMPORTANT)
             did("${if (a.getBoolean("fullscreen")) "full-screen alert" else "buzz"} for ${item.app}: $label (${a.optString("why")})"); "Done."
@@ -122,13 +135,14 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
                 "color" to str("One of: ${AgentPolicy.COLORS.keys.joinToString(", ")}. Red for danger or money at risk, amber for time-sensitive, green for good news, blue or purple for people and plans."),
                 "vibration" to str("One of: none, tap (one short buzz), double, triple (three firm buzzes and a long one), long, heartbeat (soft pairs), alarm (insistent; emergencies only)."),
                 "wake" to bool("True lights the watch and shows a full-screen card. False leaves a quiet card on the watch face."),
-                "keep_minutes" to int("How long the card stays if the user does not open it, 5 to 720. Default 120."),
+                "keep_minutes" to int("How long the card stays if the user does not open it, 5 to 240. Default 60."),
                 "source_key" to str("The key of the notification this card is about. Needed for buttons."),
                 "buttons" to JSONObject().put("type", "array").put("maxItems", 2).put("description", "Up to two buttons the user can tap on the watch to act without taking out the phone. Each presses one of the source notification's own buttons on the phone. Offer them whenever the notification has a useful one (Approve, Deny, Mark as read, Snooze, Accept...). For a button marked \"needs text\" (a reply box) also give reply_text: a short, safe canned reply such as \"On my way\" or \"Call you in 10 min\".")
                     .put("items", JSONObject().put("type", "object").put("properties", props("label" to str("What the watch button says, at most 12 characters."), "action" to str("Exact title of the notification's button, without the \"(needs text)\" note."), "reply_text" to str("Only for buttons that need text."))).put("required", JSONArray(listOf("label", "action"))))),
             listOf("title", "text", "label", "icon", "color", "vibration", "wake")) { a ->
             val title = a.getString("title"); val text = a.getString("text")
             require(!Sensitive.looksLikeCode(title, text)) { "Never put verification codes on the watch." }
+            require(!Receipt.looks(title, text)) { RECEIPT }
             val key = a.optString("source_key")
             val btns = a.optJSONArray("buttons")?.let { arr -> List(arr.length()) { arr.getJSONObject(it) } }.orEmpty().take(2).map { b ->
                 val sbn = listener().activeNotifications.orEmpty().firstOrNull { it.key == key } ?: error("Buttons need source_key: the key of a notification that is in the shade now.")
@@ -137,7 +151,7 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
                 require(!needsText || b.optString("reply_text").isNotBlank()) { "\"${act.title}\" opens a reply box: give reply_text." }
                 AgentPolicy.Btn(b.getString("label").take(12), act.title.toString().trim(), if (needsText) b.getString("reply_text").take(120) else "")
             }
-            val card = AgentPolicy.raise(ctx, title, text, a.getString("icon"), a.getString("color"), a.getString("vibration"), a.getBoolean("wake"), a.getString("label"), a.optInt("keep_minutes", 120), "agent", key, btns)
+            val card = AgentPolicy.raise(ctx, title, text, a.getString("icon"), a.getString("color"), a.getString("vibration"), a.getBoolean("wake"), a.getString("label"), a.optInt("keep_minutes", 60), "agent", key, btns)
             com.pulse.card.widget.PulseWidget.request(ctx)
             did("watch card ${card.icon} \"${card.label}\" (${card.color}, ${card.vibe}${if (card.wake) ", wake" else ""}${if (btns.isNotEmpty()) ", buttons: " + btns.joinToString("/") { it.label } else ""}): ${card.title}"); "Sent to the watch. Card id: ${card.id}"
         },
@@ -182,6 +196,7 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
                 "meeting" -> com.pulse.card.tommy.data.ActionType.MEETING; "reply", "todo" -> com.pulse.card.tommy.data.ActionType.TODO; else -> error("kind must be call, reply, payment, delivery, meeting or todo") }
             val title = a.getString("title").take(50); val detail = a.optString("detail").take(100)
             require(!Sensitive.looksLikeCode(title, detail)) { "Never put verification codes in an action." }
+            require(!Receipt.looks(title, detail)) { RECEIPT }
             val sbn = a.optString("source_key").takeIf { it.isNotBlank() }?.let { k -> Listener.instance?.activeNotifications?.firstOrNull { it.key == k } }
             val pkg = sbn?.packageName ?: a.optString("package")
             val alert = runBlocking { (sbn?.let { app.db.dao().latestFrom(it.packageName, title(it.notification)) } ?: a.optString("sender").takeIf { it.isNotBlank() }?.let { app.db.dao().latestFrom(pkg, it) }) ?: pkg.takeIf { it.isNotBlank() }?.let { app.db.dao().latestOf(it) } }
@@ -255,6 +270,7 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
 
     private fun notifyUser(title: String, text: String, urgent: Boolean) {
         require(!Sensitive.looksLikeCode(title, text)) { "Never put verification codes in a notification." }
+        require(!Receipt.looks(title, text)) { RECEIPT }
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("agent", "Agent", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Notes from your Tommy agent" })
         nm.createNotificationChannel(NotificationChannel("agent_urgent", "Agent: urgent", NotificationManager.IMPORTANCE_HIGH))
@@ -268,6 +284,8 @@ class AgentTools(private val ctx: Context, private val canReply: Boolean) {
     }
 
     companion object {
+        private const val MAX_SLIDES_PER_RUN = 4
+        private const val RECEIPT = "Refused: that is a payment that already went through (money the user sent or received). It is a record, not a task. Never alert, ask or remind about it; summarize it with importance low and move on."
         /** Notification text as the agent may see it: codes replaced, length capped. */
         fun safe(title: String, text: String) = if (Sensitive.looksLikeCode(title, text)) "[verification code: hidden from the agent]" else text.take(500)
 

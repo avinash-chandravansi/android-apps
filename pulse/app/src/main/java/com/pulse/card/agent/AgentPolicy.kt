@@ -117,7 +117,7 @@ object AgentPolicy {
         require(color.lowercase() in COLORS) { "color must be one of ${COLORS.keys}" }
         require(vibe.lowercase() in VIBES) { "vibration must be one of $VIBES" }
         val now = System.currentTimeMillis()
-        val a = Alert("agent:$now", title.take(60), text.take(300), now, icon.ifBlank { "🔔" }.take(40), color.lowercase(), vibe.lowercase(), wake, label.ifBlank { "Alert" }.take(24), keepMin.coerceIn(5, 720), source, srcKey, buttons.take(2))
+        val a = Alert("agent:$now", title.take(60), text.take(300), now, icon.ifBlank { "🔔" }.take(40), color.lowercase(), vibe.lowercase(), wake, label.ifBlank { "Alert" }.take(24), keepMin.coerceIn(5, 240), source, srcKey, buttons.take(2))
         alerts = (alerts.filter { it.expires > now } + a).takeLast(MAX_CARDS)
         flashes = (flashes + Flash(if (source == "agent") "Agent" else source, "${a.icon} ${a.title}".take(80), now)).takeLast(60)
         save(c)
@@ -126,7 +126,8 @@ object AgentPolicy {
     fun clearCard(c: Context, id: String): Boolean { val rest = alerts.filter { it.id != id }; if (rest.size == alerts.size) return false; alerts = rest; save(c); return true }
     /** You dealt with the notification a card was about: the card has nothing left to say. Returns true if one was removed. */
     fun clearBySource(c: Context, key: String): Boolean { val rest = alerts.filter { it.srcKey != key }; if (rest.size == alerts.size) return false; alerts = rest; save(c); return true }
-    fun liveAlerts(now: Long = System.currentTimeMillis()) = alerts.filter { it.expires > now }
+    /** Cards still worth showing: not expired (four hours at most, whatever an older card asked for), and never a receipt for a payment that went through. */
+    fun liveAlerts(now: Long = System.currentTimeMillis()) = alerts.filter { it.expires > now && now - it.time < 240 * 60_000L && !com.pulse.card.feed.Receipt.looks(it.title, it.text) }
 
     /** An urgent rule just matched a notification: show its card on the watch right away, in the look the agent chose for this rule. Once per notification. */
     fun fire(c: Context, key: String, r: Rule, app: String, title: String, text: String, offered: List<String> = emptyList()) {

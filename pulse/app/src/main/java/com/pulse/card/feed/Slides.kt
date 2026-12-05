@@ -62,7 +62,10 @@ object Slides {
         val shown = items.map { it.key }.toSet(); val senders = items.map { it.title.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
         val sources = com.pulse.card.agent.AgentPolicy.liveAlerts(now).associate { it.id to it.srcKey }
         val extra = agentAlerts(ctx, now).filter { a -> sources[a.id].orEmpty() !in shown && a.title.trim().lowercase() !in senders }
-        val out = (extra + main.take(1) + listOfNotNull(music) + main.drop(1)).toMutableList()
+        // An agent card leads only while it is new (45 minutes); after that it gives way to what has arrived since.
+        val raised = com.pulse.card.agent.AgentPolicy.liveAlerts(now).associate { it.id to it.time }
+        val (newCards, olderCards) = extra.partition { now - (raised[it.id] ?: 0L) < 45 * 60_000L }
+        val out = (newCards + main.take(1) + listOfNotNull(music) + main.drop(1) + olderCards).toMutableList()
 
         if (s.events) nextEvent(ctx, now)?.let { out += it }
         if (s.alarm) nextAlarm(ctx, now)?.let { out += it }
@@ -94,11 +97,11 @@ object Slides {
                 Kind.MEDIA -> s.media && it.active
                 Kind.EMAIL, Kind.ALERT -> s.alerts && it.active && (s.show == com.pulse.card.data.Show.ALL || it.important)
             } }
-            .sortedWith(compareByDescending<FeedItem> { it.active }.thenByDescending { priority(it) == Ai.URGENT }
-                .thenByDescending { it.kind.score + recency(it, now) }.thenByDescending { it.time })
+            // Newest first. People and what the agent marked high get a head start, but an hour-old item never outranks a much newer one for long.
+            .sortedWith(compareByDescending<FeedItem> { it.active }.thenByDescending {
+                it.time + (if (priority(it) == Ai.URGENT) 30 * 60_000L else 0L) + (if (it.kind == Kind.MESSAGE || it.kind == Kind.CALL) 20 * 60_000L else 0L) })
     }
 
-    private fun recency(i: FeedItem, now: Long) = (30 - ((now - i.time) / 600_000L).toInt()).coerceIn(0, 30)   // up to +30 for the last 5h
     private fun hm(t: Long) = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(t))
     private fun launch(ctx: Context, pkg: String) = ctx.packageManager.getLaunchIntentForPackage(pkg)
 

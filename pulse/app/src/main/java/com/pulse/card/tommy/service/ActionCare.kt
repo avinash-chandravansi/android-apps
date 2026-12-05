@@ -21,6 +21,7 @@ object ActionCare {
         val dao = app.db.actions()
         ActionType.entries.forEach { dao.expire(it, now - (it.lifeHours * 3600_000L).toLong()) }
         dao.dedupeOpen()
+        dao.pendingNow().filter { it.type != ActionType.OTP && com.pulse.card.feed.Receipt.looks(it.title, it.detail) }.forEach { dao.setDone(it.id, true) }   // "confirm this payment" is not a to-do
         dao.pruneDone(now - 7L * 86_400_000L)
     }
 
