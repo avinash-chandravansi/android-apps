@@ -139,7 +139,7 @@ private fun ApplyCard(change: Change, step: Step) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text("Restarting the mobile radio. Takes about a minute; if it doesn't work, it undoes itself.", style = T.Caption, color = C.Faint)
+        Text("Restarting the mobile radio (Wi-Fi stays on). If it doesn't work, it undoes itself.", style = T.Caption, color = C.Faint)
     }
 }
 
@@ -348,7 +348,7 @@ private fun SweepScreen(st: MastState) {
             }
             item {
                 val n = picked.size + 1
-                Text("About ${(n * 90 + 59) / 60} min (each band takes ~1 min to connect) and up to ${n * 30} MB of mobile data. Wi-Fi stays on.", style = T.Caption, color = C.Faint)
+                Text("About ${(n * 35 + 59) / 60} min and up to ${n * 30} MB of mobile data. Bands with no 4G here are skipped quickly. Wi-Fi stays on.", style = T.Caption, color = C.Faint)
                 Spacer(Modifier.height(10.dp))
                 Button(onClick = { view.confirm(); st.sweep(cands.filter { it in picked }) }, enabled = st.radio.sim && st.radio.inService && !st.busy && picked.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(28.dp), colors = ButtonDefaults.buttonColors(containerColor = C.Accent, contentColor = C.OnAccent)) { Text("Start sweep", style = T.Title) }

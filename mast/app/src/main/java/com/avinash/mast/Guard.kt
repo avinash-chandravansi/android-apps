@@ -64,7 +64,7 @@ class ChangeGuard(private val ctx: Context, private val api: ModemApi, private v
             "AT+EPBSE=$safeMask",
         )
         Root.sh("mkdir -p $dir; echo '$safeMask' > $dir/pending")
-        api.s.send("ARM 90 " + restoreCmds.joinToString(";"))
+        api.s.send("ARM 180 " + restoreCmds.joinToString(";"))   // well past the longest wait below
 
         onStep(Step.Write)
         val target = (change as? Change.Bands)?.let { prevMask.with(it.on) }
@@ -88,12 +88,17 @@ class ChangeGuard(private val ctx: Context, private val api: ModemApi, private v
         // Restart only the cellular radio so the modem searches again with the new setting (Wi-Fi untouched).
         // This modem needs about a minute to register (it looks for the home circle first), so allow 100 s.
         api.radioCycle()
-        if (!waitFor(change, 100_000)) return revert(restoreCmds, if (fast) "No service on it here" else "The tablet couldn't get service on it")
+        when (waitFor(change, 75_000)) {
+            Reg.Ok -> {}
+            Reg.NoLte -> return revert(restoreCmds, "No 4G on it here (only 2G/3G)")
+            Reg.Timeout -> return revert(restoreCmds, if (fast) "No service on it here" else "The tablet couldn't get service on it")
+        }
 
         onStep(Step.Validate)
         if (!probe()) { delay(3000); if (!probe()) return revert(restoreCmds, "Connected, but no internet through it") }
 
-        if (confirm) finish(change, prevMask) else api.s.send("DISARM")
+        // A sweep's test band is never "confirmed": keep the dead-man armed through its speed test.
+        if (confirm) finish(change, prevMask) else api.s.send("ARM 300 " + restoreCmds.joinToString(";"))
         onStep(Step.Done)
         return ApplyResult.Ok()
     }
@@ -114,9 +119,16 @@ class ChangeGuard(private val ctx: Context, private val api: ModemApi, private v
         return ApplyResult.Reverted("$why. Put back the previous setting.")
     }
 
-    /** Serving cell matches the target and is in service. */
-    private suspend fun waitFor(change: Change, ms: Long): Boolean {
+    private enum class Reg { Ok, NoLte, Timeout }
+
+    /**
+     * Serving LTE cell matches the target and mobile data is up. The radio restart takes ~4 s; if the band has no 4G here
+     * the modem falls back to 2G/3G for calls almost at once, so give up after 12 s of that instead of waiting it out.
+     */
+    private suspend fun waitFor(change: Change, ms: Long): Reg {
+        delay(3000)
         val end = System.currentTimeMillis() + ms
+        var notLteSince = 0L
         while (System.currentTimeMillis() < end) {
             val r = cells.radio(); val s = cells.cells().firstOrNull { it.serving }
             val match = r.inService && s != null && when (change) {
@@ -124,10 +136,13 @@ class ChangeGuard(private val ctx: Context, private val api: ModemApi, private v
                 is Change.LockCell -> s.earfcn == change.lock.earfcn && (s.pci == change.lock.pci || s.pci < 0)
                 Change.Unlock -> true
             }
-            if (match && cells.radio().dataUp) return true
+            if (match && r.dataUp) return Reg.Ok
+            val onlyLegacy = r.inService && (s == null || r.tech == "2G" || r.tech == "3G")
+            if (onlyLegacy) { if (notLteSince == 0L) notLteSince = System.currentTimeMillis() else if (System.currentTimeMillis() - notLteSince > 12_000) return Reg.NoLte }
+            else notLteSince = 0
             delay(1000)
         }
-        return false
+        return Reg.Timeout
     }
 
     /** HTTP 204 through mobile data only (Wi-Fi stays the default network). */

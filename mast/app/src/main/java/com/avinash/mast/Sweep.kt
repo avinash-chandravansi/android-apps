@@ -32,6 +32,10 @@ class SweepEngine(private val ctx: Context, private val api: ModemApi, private v
                 if (r !is ApplyResult.Ok) { set(i, rows[i].copy(state = RowState.Skipped, note = (r as? ApplyResult.Reverted)?.why?.substringBefore(".") ?: "refused")); continue }
                 delay(3000)
             }
+            if (row.band == null) {   // auto run: make sure mobile data is actually up first
+                val until = System.currentTimeMillis() + 60_000
+                while (!cells.radio().dataUp && System.currentTimeMillis() < until && !cancel) delay(1000)
+            }
             set(i, rows[i].copy(state = RowState.Testing))
             val best = rows.maxOf { it.score }
             val t0 = System.currentTimeMillis()
