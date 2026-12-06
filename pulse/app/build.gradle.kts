@@ -21,6 +21,8 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    // The agent sandbox runs proot from the native library directory, the only place an app may execute files from.
+    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/libproot*.so" } }
     // ReplayTest: ./gradlew :app:testDebugUnitTest -Preplay.csv=/path/to/tommy-alerts.csv
     testOptions { unitTests.all { t -> (project.findProperty("replay.csv") as String?)?.let { t.systemProperty("replay.csv", it) } } }
 }

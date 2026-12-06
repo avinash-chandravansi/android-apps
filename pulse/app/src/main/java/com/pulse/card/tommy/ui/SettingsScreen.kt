@@ -2,6 +2,7 @@ package com.pulse.card.tommy.ui
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,7 +34,7 @@ fun SettingsScreen(vm: MainViewModel) {
     var timePick by remember { mutableStateOf<String?>(null) } // start | end
     LaunchedEffect(Unit) { vm.refreshNano() }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { ScreenTitle("Settings") }
 
         item { Section("Triage") {
@@ -44,12 +45,12 @@ fun SettingsScreen(vm: MainViewModel) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(Priority.URGENT, Priority.IMPORTANT, Priority.LOW).forEach { p -> FilterChip(s.threshold == p, { vm.update { it.copy(threshold = p) } }, { Text(p.label) }, leadingIcon = { Dot(p.tint) }) }
             }
-            Hint("Below this, alerts are removed from the shade and kept in the inbox.")
+            Hint("Below this, alerts are removed from the shade and kept in Tommy's history.")
             Divider(Modifier.padding(vertical = 8.dp))
             ToggleRow("Tommy decides what buzzes", "Your phone stays quiet; Tommy sounds or vibrates only for what passes, once per chat burst. Calls ring as usual.", s.takeOverAlerts) { v ->
                 vm.update { it.copy(takeOverAlerts = v) }; com.pulse.card.feed.Listener.instance?.applyAlertTakeover(v)
             }
-            ToggleRow("Hold routine updates", "Email, orders, bank and business SMS wait and arrive together every 30 minutes, silently. Chats, calls, codes and anything urgent come right away.", s.holdUpdates) { v ->
+            ToggleRow("Hold for the agent", "With your agent on: everything except your bypass apps, calls, codes and reminders waits silently for its next wake-up, then comes back read and summarised. With the agent off: email, orders and bank SMS arrive together every 30 minutes.", s.holdUpdates) { v ->
                 vm.update { it.copy(holdUpdates = v) }
             }
         } }
@@ -60,11 +61,11 @@ fun SettingsScreen(vm: MainViewModel) {
                  else "Heuristics decide clear cases; Gemini Nano on-device judges only the unsure ones and writes the digest summary. Status: $nano.")
             Divider(Modifier.padding(vertical = 8.dp))
             ToggleRow("Learn from relabels", "Same app + sender gets the priority you chose next time", s.learn) { v -> vm.update { it.copy(learn = v) } }
-            ToggleRow("Extract actions", "OTPs, deliveries, bills, meetings into the Actions tab", s.extractActions) { v -> vm.update { it.copy(extractActions = v) } }
+            ToggleRow("Pull out codes", "Verification codes go to the Actions tab, ready to copy. Everything else there is chosen by your agent.", s.extractActions) { v -> vm.update { it.copy(extractActions = v) } }
         } }
 
         item { Section("Quiet hours") {
-            ToggleRow("Enabled", "Only Urgent rings through; the rest waits in the inbox", s.quietEnabled) { v -> vm.update { it.copy(quietEnabled = v) } }
+            ToggleRow("Enabled", "Only Urgent rings through; the rest waits quietly", s.quietEnabled) { v -> vm.update { it.copy(quietEnabled = v) } }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ timePick = "start" }, enabled = s.quietEnabled) { Text("From ${fmtMinutes(s.quietStart)}") }
                 OutlinedButton({ timePick = "end" }, enabled = s.quietEnabled) { Text("To ${fmtMinutes(s.quietEnd)}") }
@@ -96,26 +97,25 @@ fun SettingsScreen(vm: MainViewModel) {
         } }
 
         item { Section("Patterns") {
-            Hint("Regex matched against title + text before anything else runs.")
-        } }
-        items(s.rules.size) { i ->
-            val r = s.rules[i]
-            Panel(Modifier.fillMaxWidth()) {
+            Hint("Your own text patterns, matched against title and text before anything else runs.")
+            s.rules.forEachIndexed { i, r ->
+                HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (r.action == RuleAction.MUTE) "ALWAYS MUTE" else "ALWAYS ALERT", color = if (r.action == RuleAction.MUTE) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.secondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (r.action == RuleAction.MUTE) "Always mute" else "Always alert", fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                            color = if (r.action == RuleAction.MUTE) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.secondary)
+                        Text(r.pattern, fontFamily = FontFamily.Monospace, fontSize = 11.sp, maxLines = 3, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Switch(r.enabled, { on -> vm.update { st -> st.copy(rules = st.rules.mapIndexed { j, x -> if (j == i) x.copy(enabled = on) else x }) } })
-                    IconButton({ vm.update { st -> st.copy(rules = st.rules.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Filled.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
+                    IconButton({ vm.update { st -> st.copy(rules = st.rules.filterIndexed { j, _ -> j != i }) } }) { Icon(Icons.Filled.DeleteOutline, "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                Text(r.pattern, fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 4)
             }
-        }
-        item {
-            Row { Button({ addRule = true }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Add pattern") }
+            Row(Modifier.padding(top = 8.dp)) { FilledTonalButton({ addRule = true }) { Icon(Icons.Filled.Add, null); Spacer(Modifier.width(6.dp)); Text("Add pattern") }
                   TextButton({ vm.update { it.copy(rules = com.pulse.card.tommy.data.Settings.DEFAULT_RULES) } }) { Text("Reset") } }
-        }
+        } }
 
         item { Section("What Tommy learned") {
-            if (memories.isEmpty()) Hint("Nothing yet. Relabel an alert in the inbox to teach it.")
+            if (memories.isEmpty()) Hint("Nothing yet. Tap a recent alert on Home and relabel it to teach Tommy.")
             memories.take(30).forEach { m ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Dot(m.priority.tint); Spacer(Modifier.width(8.dp))
@@ -152,11 +152,22 @@ fun SettingsScreen(vm: MainViewModel) {
     }
 }
 
-@Composable private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) = Panel(Modifier.fillMaxWidth()) {
-    Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.padding(bottom = 6.dp)); content()
+/** A settings section that folds away: the tab opens as a short list of headings; tap one to open it. */
+@Composable private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(false) }
+    Surface(Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))) {
+        Column {
+            Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            androidx.compose.animation.AnimatedVisibility(open) { Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp), content = content) }
+        }
+    }
 }
-@Composable private fun Hint(t: String) = Text(t, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
-@Composable private fun ToggleRow(title: String, sub: String, v: Boolean, on: (Boolean) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+@Composable fun Hint(t: String) = Text(t, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
+@Composable fun ToggleRow(title: String, sub: String, v: Boolean, on: (Boolean) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
     Column(Modifier.weight(1f)) { Text(title, fontWeight = FontWeight.SemiBold); Text(sub, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) }
     Switch(v, on)
 }

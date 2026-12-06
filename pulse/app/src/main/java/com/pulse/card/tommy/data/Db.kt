@@ -22,6 +22,10 @@ data class PriorityCount(val priority: Priority, val n: Int)
 interface AlertDao {
     @Insert suspend fun insert(a: AlertEntity): Long
     @Query("SELECT * FROM alerts WHERE id = :id") suspend fun get(id: Long): AlertEntity?
+    @Query("SELECT * FROM alerts WHERE pkg = :pkg AND title = :title ORDER BY time DESC LIMIT 1") suspend fun latestFrom(pkg: String, title: String): AlertEntity?
+    @Query("SELECT * FROM alerts WHERE pkg = :pkg ORDER BY time DESC LIMIT 1") suspend fun latestOf(pkg: String): AlertEntity?
+    /** The agent dismissed it as noise: counts as kept quiet, with its reason. */
+    @Query("UPDATE alerts SET passed = 0, source = 'AGENT', reason = :why WHERE id = (SELECT id FROM alerts WHERE pkg = :pkg AND title = :title ORDER BY time DESC LIMIT 1)") suspend fun markQuiet(pkg: String, title: String, why: String)
 
     @Query("SELECT * FROM alerts WHERE archived = :archived ORDER BY time DESC LIMIT 500")
     fun observe(archived: Boolean): Flow<List<AlertEntity>>
@@ -72,6 +76,15 @@ interface ActionDao {
     @Query("DELETE FROM actions WHERE done = 1") suspend fun clearDone()
     @Query("DELETE FROM actions WHERE appName = :app") suspend fun deleteByApp(app: String)
     @Query("SELECT COUNT(*) FROM actions WHERE type = :t AND payload = :payload AND time > :since") suspend fun dup(t: ActionType, payload: String, since: Long): Int
+    /** One open item per kind and sender: a newer one replaces the older (four missed calls from one person is one thing to do). */
+    @Query("DELETE FROM actions WHERE done = 0 AND type = :t AND title = :title") suspend fun dropOpen(t: ActionType, title: String)
+    /** You dealt with the notification (opened it, swiped it, or read it in the app): its follow-ups are done. */
+    @Query("UPDATE actions SET done = 1 WHERE done = 0 AND alertId IN (SELECT id FROM alerts WHERE pkg = :pkg AND title = :title)") suspend fun doneFor(pkg: String, title: String)
+    @Query("UPDATE actions SET done = 1 WHERE done = 0 AND type = :t AND time < :before") suspend fun expire(t: ActionType, before: Long)
+    @Query("UPDATE actions SET done = 1 WHERE done = 0") suspend fun doneAll()
+    /** Older open copies of the same thing (same kind and title) go: only the latest stays. */
+    @Query("DELETE FROM actions WHERE done = 0 AND id NOT IN (SELECT MAX(id) FROM actions WHERE done = 0 GROUP BY type, title)") suspend fun dedupeOpen()
+    @Query("DELETE FROM actions WHERE done = 1 AND time < :before") suspend fun pruneDone(before: Long)
 }
 
 @Dao

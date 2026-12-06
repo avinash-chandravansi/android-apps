@@ -143,9 +143,9 @@ fun WidgetScreen(vm: Vm = viewModel()) {
     val snack = remember { SnackbarHostState() }; val scope = rememberCoroutineScope()
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    Scaffold(Modifier.nestedScroll(scroll.nestedScrollConnection), topBar = { LargeTopAppBar({ Text("Widget") }, scrollBehavior = scroll) },
-        snackbarHost = { SnackbarHost(snack) }, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { pad ->
-        LazyColumn(contentPadding = PaddingValues(16.dp, pad.calculateTopPadding(), 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background, snackbarHost = { SnackbarHost(snack) }, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { pad ->
+        LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { com.pulse.card.tommy.ui.ScreenTitle("Widget") }
             item {
                 PulseCard(slides, s.look, s.intervalSec, s.transition)
                 Text("Live preview · tap a slide on your home screen to open it and clear it from the card", Modifier.padding(top = 8.dp, start = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -222,11 +222,11 @@ private fun AiGroup(s: Settings, vm: Vm) {
     var show by remember { mutableStateOf(false) }
     var custom by remember(s.aiModel) { mutableStateOf(if (AI_MODELS.none { it.first == s.aiModel }) s.aiModel else "") }
 
-    Group("AI summaries") {
-        Text("Turns each notification into one clear line and a next step. On-device runs only while your screen is off. Gemini API groups new notifications into one request every few minutes, hides low-priority ones and makes urgent ones pulse.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 12.dp))
+    Group("Card summaries") {
+        Text("Your agent (Agent tab) writes the line and the next step on each card when it wakes. Until then a card shows the notification's own text. An on-device model can fill that gap while the screen is off; it never leaves the phone.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            AiEngine.entries.forEachIndexed { i, e -> SegmentedButton(s.engine == e, { vm.update { it.copy(engine = e) } }, SegmentedButtonDefaults.itemShape(i, AiEngine.entries.size)) { Text(e.label) } }
+            val engines = listOf(AiEngine.OFF, AiEngine.LOCAL)
+            engines.forEachIndexed { i, e -> SegmentedButton(s.engine == e, { vm.update { it.copy(engine = e) } }, SegmentedButtonDefaults.itemShape(i, engines.size)) { Text(e.label) } }
         }
 
         if (s.engine == AiEngine.LOCAL) {
@@ -368,10 +368,20 @@ private fun AppsSheet(vm: Vm, s: Settings, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) =
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.padding(16.dp)) { Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp)); content() }
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+    // Folds away, like the sections in Settings and Agent: the tab opens as a short list of headings.
+    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(false) }
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))) {
+        Column {
+            Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            androidx.compose.animation.AnimatedVisibility(open) { Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp), content = content) }
+        }
     }
+}
 
 @Composable
 private fun Toggle(icon: Int, title: String, sub: String, v: Boolean, on: (Boolean) -> Unit) =

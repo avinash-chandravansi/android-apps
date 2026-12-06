@@ -39,7 +39,7 @@ fun OnboardingScreen(vm: MainViewModel) {
         Step(1, "Let Tommy see notifications", if (granted) "Done" else "Required so alerts can be sorted and noise removed from the shade.", granted) {
             if (!granted) Button({ ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Grant notification access") }
         }
-        Step(2, "What should ring through?", "Everything below this is muted into Tommy's inbox and summarised in a digest.", true) {
+        Step(2, "What should ring through?", "Everything below this is muted and summarised in a digest.", true) {
             Column {
                 Priority.entries.filter { it != Priority.SILENT }.forEach { p ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -53,7 +53,7 @@ fun OnboardingScreen(vm: MainViewModel) {
                 }
             }
         }
-        Step(3, "Tommy learns from you", "Relabel any alert in the inbox and the same sender is treated that way next time. You can see and erase what it learned any time.", true) {}
+        Step(3, "Tommy learns from you", "Relabel any recent alert on Home and the same sender is treated that way next time. You can see and erase what it learned any time.", true) {}
         Spacer(Modifier.weight(1f))
         Button(
             { vm.update { it.copy(onboarded = true, threshold = threshold) } }, Modifier.fillMaxWidth().height(52.dp), enabled = granted,

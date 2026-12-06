@@ -47,6 +47,15 @@ object Art {
     /** For screenshots/tests, where no apps are installed. */
     var testIcons: Map<String, Int> = emptyMap()
 
+    /** An emoji as a picture (the agent's icon for a watch card): drawn large and centred on a transparent square. */
+    fun emoji(e: String, size: Int): Bitmap {
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888); val cv = Canvas(out)
+        val p = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size * 0.74f; textAlign = Paint.Align.CENTER }
+        while (p.measureText(e) > size * 0.98f && p.textSize > 8f) p.textSize *= 0.9f      // some emoji sequences are wide
+        cv.drawText(e, size / 2f, size / 2f - (p.descent() + p.ascent()) / 2, p)
+        return out
+    }
+
     fun appIcon(ctx: Context, pkg: String?, size: Int): Bitmap? = pkg?.let {
         testIcons[it]?.let { col -> return iconDisc(ctx, com.pulse.card.R.drawable.ic_chat, col, 0xFFFFFFFF.toInt(), size) }
         runCatching { ctx.packageManager.getApplicationIcon(it).toBitmap(size, size) }.getOrNull()

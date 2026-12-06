@@ -89,7 +89,8 @@ class Prefs(private val ctx: Context) {
         Settings(p[K.messages] ?: d.messages, p[K.alerts] ?: d.alerts, p[K.media] ?: d.media, p[K.events] ?: d.events, p[K.alarm] ?: d.alarm,
             p[K.interval] ?: d.intervalSec, runCatching { Tone.valueOf(p[K.tone]!!) }.getOrDefault(d.tone), p[K.hide] ?: d.hideText, p[K.excluded] ?: d.excluded,
             runCatching { Show.valueOf(p[K.show]!!) }.getOrDefault(d.show), runCatching { Look.valueOf(p[K.look]!!) }.getOrDefault(d.look),
-            runCatching { AiEngine.valueOf(p[K.engine]!!) }.getOrElse { if (p[K.ai] == true) AiEngine.CLOUD else d.engine },
+            // The Gemini API engine is retired: the agent (Claude Code) writes the summaries and decides what matters.
+            runCatching { AiEngine.valueOf(p[K.engine]!!) }.getOrDefault(d.engine).let { if (it == AiEngine.CLOUD) AiEngine.OFF else it },
             (p[K.aiKey] ?: d.aiKey).takeUnless { it.startsWith("nvapi-") } ?: "",
             (p[K.aiModel] ?: d.aiModel).takeUnless { it.startsWith("nvidia/") } ?: d.aiModel, runCatching { AiStyle.valueOf(p[K.aiStyle]!!) }.getOrDefault(d.aiStyle),
             p[K.localPath] ?: d.localModelPath, p[K.localName] ?: d.localModelName, p[K.charging] ?: d.chargingOnly,

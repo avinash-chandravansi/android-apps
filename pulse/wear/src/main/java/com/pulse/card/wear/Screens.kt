@@ -15,7 +15,9 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,7 +34,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,20 +53,29 @@ private sealed interface Page {
     data object Waiting : Page { override val key = "waiting" }
 }
 
-private val Ink = Color(0xFFF2F2F2)
-private val Mute = Color(0xFF9AA39F)
-private val Mint = Color(0xFF6BE3A6)
+internal val Ink = Color(0xFFF4F4F5)
+internal val Mute = Color(0xFF9CA3A0)
+internal val Mint = Color(0xFF6BE3A6)
 
-/** Tommy on the wrist: what the phone sends, nothing more. Swipe or turn the crown to move; each page has one calm action. */
+/** Outfit: the same typeface as the phone app. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+internal val Outfit = FontFamily(listOf(400, 500, 600, 700).map { w -> Font(R.font.outfit, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w))) })
+internal fun type(size: Int, color: Color = Ink, weight: Int = 400, spacing: Float = 0f, align: TextAlign = TextAlign.Center, line: Int = 0) =
+    TextStyle(color = color, fontSize = size.sp, fontWeight = FontWeight(weight), fontFamily = Outfit, letterSpacing = spacing.sp, textAlign = align, lineHeight = if (line > 0) line.sp else TextStyle.Default.lineHeight)
+
+/**
+ * Tommy on the wrist. Only your agent puts cards here; when it has nothing for you, the first page is simply today's calm.
+ * Swipe or turn the crown to move between cards, follow-ups and today.
+ */
 @Composable
 fun WatchApp(state: WState, onSeen: (WSlide) -> Unit, onDone: (WAction) -> Unit, onRetry: () -> Unit, onSnooze: ((WSlide) -> Unit)? = null) {
     val pages = remember(state) {
         buildList<Page> {
             if (!state.synced && state.actions.isEmpty()) add(Page.Waiting)
             else {
-                state.slides.forEach { add(Page.Slide(it)) }
-                state.actions.forEach { add(Page.Action(it)) }
+                state.slides.filter { it.live }.forEach { add(Page.Slide(it)) }
                 if (state.stats != null) add(Page.Today)
+                state.actions.forEach { add(Page.Action(it)) }
                 if (isEmpty()) add(Page.Waiting)
             }
         }
@@ -86,7 +99,7 @@ fun WatchApp(state: WState, onSeen: (WSlide) -> Unit, onDone: (WAction) -> Unit,
             when (val p = pages[i]) {
                 is Page.Slide -> SlidePage(p.s, onSeen, onSnooze)
                 is Page.Action -> ActionPage(p.a, onDone)
-                Page.Today -> TodayPage(state.stats!!)
+                Page.Today -> TodayPage(state.stats!!, state.slides.count { it.live })
                 Page.Waiting -> WaitingPage(onRetry)
             }
         }
@@ -100,118 +113,131 @@ private fun ScrollArc(pos: Float, n: Int, accent: Color) {
     Canvas(Modifier.fillMaxSize()) {
         val sw = 3.dp.toPx(); val inset = 4.dp.toPx()
         val tl = Offset(inset, inset); val sz = Size(size.width - 2 * inset, size.height - 2 * inset)
-        val span = 56f; val start = -span / 2
-        drawArc(accent.copy(alpha = 0.18f), start, span, false, tl, sz, style = Stroke(sw, cap = StrokeCap.Round))
-        val thumb = (span / n).coerceAtLeast(7f); val t = if (n > 1) (pos / (n - 1)).coerceIn(0f, 1f) else 0f
+        val span = 44f; val start = -span / 2
+        drawArc(Color.White.copy(alpha = 0.12f), start, span, false, tl, sz, style = Stroke(sw, cap = StrokeCap.Round))
+        val thumb = (span / n).coerceAtLeast(8f); val t = if (n > 1) (pos / (n - 1)).coerceIn(0f, 1f) else 0f
         drawArc(accent, start + (span - thumb) * t, thumb, false, tl, sz, style = Stroke(sw, cap = StrokeCap.Round))
     }
 }
 
 @Composable
-private fun Pill(label: String, fill: Color, ink: Color, onClick: (() -> Unit)? = null) {
+internal fun Pill(label: String, fill: Color, ink: Color, bold: Boolean = false, small: Boolean = false, onClick: (() -> Unit)? = null) {
     BasicText(label, Modifier.clip(RoundedCornerShape(50)).background(fill).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-        .padding(horizontal = 14.dp, vertical = 6.dp), style = TextStyle(color = ink, fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+        .padding(horizontal = if (small) 12.dp else 15.dp, vertical = if (small) 4.dp else 6.dp), style = type(if (small) 11 else 13, ink, if (bold) 600 else 500), maxLines = 1)
 }
 
+/** The card's picture in a soft glowing ring of its colour: the agent's emoji, or an app icon. */
+@Composable
+internal fun CardIcon(s: WSlide, size: Int, glow: Float = 0.5f) {
+    val accent = Color(s.accent)
+    val pic = remember(s.id) { s.picture?.asImageBitmap() }
+    Box(Modifier.size(size.dp).clip(CircleShape).background(Brush.radialGradient(listOf(accent.copy(alpha = 0.34f), accent.copy(alpha = 0.10f))))
+        .border(1.5.dp, accent.copy(alpha = glow), CircleShape), contentAlignment = Alignment.Center) {
+        if (pic != null) Image(pic, null, Modifier.size((size * 0.62f).dp))
+        else BasicText(s.title.take(1).uppercase(), style = type((size * 0.4f).toInt(), accent, 700))
+    }
+}
+
+/** One card, opened: the full wording the agent wrote (the watch face only ever shows the icon and the label). */
 @Composable
 internal fun SlidePage(s: WSlide, onSeen: (WSlide) -> Unit, onSnooze: ((WSlide) -> Unit)? = null) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     @Suppress("UNUSED_VARIABLE") val snoozeTick by Snooze.version.collectAsState()   // recompose when snoozed
-    val urgent = s.urgent && !Snooze.isSnoozed(ctx, s.id)
-    val accent = Color(s.accent); val fgVar = Color(s.fgVar); val chip = Color(s.chip)
-    val hero = remember(s.hero) { s.hero?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
-    // Urgent: the whole screen breathes in the app's colour (same idea as the phone widget).
-    val breathe by rememberInfiniteTransition(label = "urgent").animateFloat(0.05f, 0.30f,
-        infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "a")
-    Box(Modifier.fillMaxSize()
-        .background(if (urgent) Brush.verticalGradient(listOf(accent.copy(alpha = breathe), accent.copy(alpha = breathe)))
-                    else Brush.radialGradient(listOf(accent.copy(alpha = 0.16f), Color.Black), center = Offset(300f, 40f), radius = 520f))) {
-        // An urgent item shows one more row (Snooze), so tighten up to keep it inside the round screen.
-        val tight = urgent && onSnooze != null
-        Column(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = if (tight) 20.dp else 26.dp, bottom = if (tight) 12.dp else 22.dp), verticalArrangement = Arrangement.Center) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BasicText(s.eyebrow.uppercase(), Modifier.weight(1f), style = TextStyle(color = accent, fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (s.ai) BasicText("✦", Modifier.padding(start = 4.dp), style = TextStyle(color = accent, fontSize = 10.sp))
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (hero != null) { Image(hero, null, Modifier.size(34.dp)); Spacer(Modifier.width(9.dp)) }
-                Column {
-                    BasicText(s.title, style = TextStyle(color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (s.time.isNotEmpty()) BasicText(s.time, style = TextStyle(color = fgVar, fontSize = 10.sp), maxLines = 1)
+    val hot = s.wake && !Snooze.isSnoozed(ctx, s.id)
+    val accent = Color(s.accent)
+    val breathe by rememberInfiniteTransition(label = "card").animateFloat(0.10f, 0.30f, infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "a")
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(accent.copy(alpha = if (hot) breathe else 0.14f), Color.Black, Color.Black)))) {
+        // A fine line of the card's colour along the top of the bezel.
+        Canvas(Modifier.fillMaxSize()) {
+            val sw = 2.5.dp.toPx(); val inset = 3.dp.toPx()
+            drawArc(accent.copy(alpha = if (hot) 0.95f else 0.55f), -150f, 120f, false, Offset(inset, inset), Size(size.width - 2 * inset, size.height - 2 * inset), style = Stroke(sw, cap = StrokeCap.Round))
+        }
+        // Laid out for a round screen: narrow things (icon, label, buttons) at the top and bottom, the wide text across the middle.
+        Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 13.dp, bottom = 13.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            CardIcon(s, if (s.buttons.isEmpty()) 30 else 24, if (hot) 0.9f else 0.5f)
+            Spacer(Modifier.height(4.dp))
+            BasicText(s.label.ifBlank { s.eyebrow }.uppercase() + if (s.time.isNotEmpty()) "  ·  ${s.time}" else "", style = type(9, accent, 600, 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(5.dp))
+            BasicText(s.title, style = type(16, Ink, 600, -0.2f, line = 19), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(1.dp))
+            BasicText(s.text, style = type(13, Color(0xFFD4D4D8), 400, line = 16), maxLines = if (s.buttons.isEmpty()) 3 else 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(7.dp))
+            if (s.buttons.isNotEmpty()) {
+                // Act from the wrist: each button presses the notification's own action on the phone.
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    s.buttons.take(2).forEachIndexed { i, b -> Pill(b, if (i == 0) accent else accent.copy(alpha = 0.22f), if (i == 0) Color.Black else Ink, bold = true) { Link.act(ctx, s, i) } }
                 }
-            }
-            Spacer(Modifier.height(6.dp))
-            BasicText(s.text, style = TextStyle(color = fgVar, fontSize = 13.sp, lineHeight = 17.sp), maxLines = if (tight) 2 else 3, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (s.badge.isNotEmpty()) BasicText(s.badge, Modifier.clip(RoundedCornerShape(50)).background(chip).padding(horizontal = 9.dp, vertical = 4.dp),
-                    style = TextStyle(color = Ink, fontSize = 11.sp, fontWeight = FontWeight.Medium), maxLines = 1)
-                if (s.kind != "greeting") Pill("✓", Color.White.copy(alpha = 0.14f), Ink) { onSeen(s) }
-            }
-            if (urgent && onSnooze != null) {
-                Spacer(Modifier.height(4.dp))
-                Pill("Snooze 30 min", Color.White.copy(alpha = 0.10f), Mute) { onSnooze(s) }
+                Spacer(Modifier.height(5.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("✓", Color.White.copy(alpha = 0.13f), Ink, small = true) { onSeen(s) }
+                    if (hot && onSnooze != null) Pill("Later", Color.White.copy(alpha = 0.13f), Ink, small = true) { onSnooze(s) }
+                }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (s.kind != "greeting") Pill(if (hot && onSnooze != null) "✓" else "✓  Got it", accent, Color.Black, bold = true) { onSeen(s) }
+                if (hot && onSnooze != null) Pill("Later", Color.White.copy(alpha = 0.13f), Ink) { onSnooze(s) }
             }
         }
     }
 }
 
 private fun typeColor(t: String) = when (t) {
-    "OTP" -> Mint; "DELIVERY" -> Color(0xFFFFB45E); "PAYMENT" -> Color(0xFFFF7A7A)
-    "MEETING" -> Color(0xFF7AA7FF); "CALL" -> Color(0xFFFF7AB6); else -> Color(0xFFB69CFF)
+    "OTP" -> Mint; "DELIVERY" -> Color(0xFFFF9F43); "PAYMENT" -> Color(0xFFFF5A5F)
+    "MEETING" -> Color(0xFF60A5FA); "CALL" -> Color(0xFFF472B6); else -> Color(0xFFA78BFA)
 }
 private fun typeLabel(t: String) = when (t) {
     "OTP" -> "Code"; "DELIVERY" -> "Delivery"; "PAYMENT" -> "Payment"; "MEETING" -> "Meeting"; "CALL" -> "Call back"; else -> "Follow up"
 }
+private fun typeEmoji(t: String) = when (t) { "OTP" -> "🔑"; "DELIVERY" -> "📦"; "PAYMENT" -> "💸"; "MEETING" -> "🗓️"; "CALL" -> "📞"; else -> "↩️" }
 
 @Composable
 private fun ActionPage(a: WAction, onDone: (WAction) -> Unit) {
     val c = typeColor(a.type)
-    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(c.copy(alpha = 0.14f), Color.Black), center = Offset(300f, 40f), radius = 520f))) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 26.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            BasicText("TOMMY · ${typeLabel(a.type).uppercase()}", style = TextStyle(color = c, fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp), maxLines = 1)
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(c.copy(alpha = 0.13f), Color.Black, Color.Black)))) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 18.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(typeEmoji(a.type), style = TextStyle(fontSize = 15.sp))
+                Spacer(Modifier.width(6.dp))
+                BasicText(typeLabel(a.type).uppercase(), style = type(10, c, 600, 1.1f), maxLines = 1)
+            }
             Spacer(Modifier.height(8.dp))
             if (a.type == "OTP" && a.payload.isNotEmpty()) {
                 // Size the code by its length so every digit fits on the round screen (never clip an OTP).
                 val size = when { a.payload.length <= 4 -> 40; a.payload.length == 5 -> 34; a.payload.length == 6 -> 30; a.payload.length == 7 -> 26; else -> 22 }
                 BasicText(a.payload, style = TextStyle(color = Ink, fontSize = size.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp, textAlign = TextAlign.Center), maxLines = 1, softWrap = false)
             }
-            else
-                BasicText(a.title, style = TextStyle(color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            BasicText(if (a.type == "OTP") a.app else a.detail, style = TextStyle(color = Mute, fontSize = 12.sp, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            else BasicText(a.title, style = type(16, Ink, 600, -0.2f, line = 19), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            BasicText(if (a.type == "OTP") a.app else a.detail, style = type(12, Mute, line = 16), maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(10.dp))
-            Pill("✓ Done", c.copy(alpha = 0.22f), Ink) { onDone(a) }
+            Pill("✓  Done", c.copy(alpha = 0.24f), Ink) { onDone(a) }
         }
     }
 }
 
+/** Today, drawn on the bezel: the bright arc is the share of notifications that were kept away from you. */
 @Composable
-private fun TodayPage(st: WStats) {
+private fun TodayPage(st: WStats, cards: Int) {
     val kept = (st.total - st.muted).coerceAtLeast(0)
-    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Mint.copy(alpha = 0.12f), Color.Black), center = Offset(300f, 40f), radius = 520f))) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            BasicText("TOMMY · TODAY", style = TextStyle(color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.8.sp))
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val sw = 9.dp.toPx(); val pad = sw / 2
-                    val tl = Offset(pad, pad); val sz = Size(size.width - sw, size.height - sw)
-                    drawArc(Color.White.copy(alpha = 0.10f), 0f, 360f, false, tl, sz, style = Stroke(sw))
-                    if (st.total > 0) {
-                        val keptSweep = 360f * kept / st.total
-                        drawArc(Mint, -90f, (keptSweep - 3f).coerceAtLeast(0f), false, tl, sz, style = Stroke(sw, cap = StrokeCap.Round))
-                        drawArc(Color(0xFF55605B), -90f + keptSweep, (360f - keptSweep - 3f).coerceAtLeast(0f), false, tl, sz, style = Stroke(sw, cap = StrokeCap.Round))
-                    }
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    BasicText("${st.muted}", style = TextStyle(color = Ink, fontSize = 30.sp, fontWeight = FontWeight.Bold))
-                    BasicText("held back", style = TextStyle(color = Mute, fontSize = 10.sp))
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val sw = 7.dp.toPx(); val inset = 9.dp.toPx()
+            val tl = Offset(inset, inset); val sz = Size(size.width - 2 * inset, size.height - 2 * inset)
+            drawArc(Color.White.copy(alpha = 0.08f), 0f, 360f, false, tl, sz, style = Stroke(sw))
+            if (st.total > 0) {
+                val quiet = 360f * st.muted / st.total; val gap = if (kept > 0 && st.muted > 0) 10f else 0f
+                if (kept > 0) drawArc(Color(0xFFFFB86B), -90f + quiet + gap, (360f - quiet - 2 * gap).coerceAtLeast(1f), false, tl, sz, style = Stroke(sw, cap = StrokeCap.Round))
+                if (st.muted > 0) {
+                    drawArc(Mint.copy(alpha = 0.22f), -90f, (quiet - gap).coerceAtLeast(1f), false, tl, sz, style = Stroke(sw + 7.dp.toPx(), cap = StrokeCap.Round))
+                    drawArc(Mint, -90f, (quiet - gap).coerceAtLeast(1f), false, tl, sz, style = Stroke(sw, cap = StrokeCap.Round))
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            BasicText("${st.urgent} urgent · ${st.actions} open", style = TextStyle(color = Mute, fontSize = 12.sp), maxLines = 1)
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText(if (cards == 0) "ALL QUIET" else "TODAY", style = type(10, Mint, 600, 1.6f))
+            BasicText("${st.muted}", style = type(46, Ink, 700, -1.5f, line = 48))
+            BasicText("kept off your wrist", style = type(12, Mute))
+            Spacer(Modifier.height(3.dp))
+            BasicText("$kept on your phone", style = type(11, Color(0xFF7C8582)), maxLines = 1)
         }
     }
 }
@@ -219,10 +245,10 @@ private fun TodayPage(st: WStats) {
 @Composable
 private fun WaitingPage(onRetry: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 30.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        BasicText("Tommy", style = TextStyle(color = Mint, fontSize = 18.sp, fontWeight = FontWeight.Medium))
+        BasicText("Tommy", style = type(20, Mint, 600))
         Spacer(Modifier.height(6.dp))
-        BasicText("Waiting for your phone.\nOpen Tommy there and keep Bluetooth on.", style = TextStyle(color = Mute, fontSize = 12.sp, textAlign = TextAlign.Center, lineHeight = 16.sp))
+        BasicText("Waiting for your phone.\nOpen Tommy there and keep Bluetooth on.", style = type(12, Mute, line = 16))
         Spacer(Modifier.height(10.dp))
-        Pill("Retry", Mint.copy(alpha = 0.22f), Ink, onRetry)
+        Pill("Retry", Mint.copy(alpha = 0.22f), Ink, onClick = onRetry)
     }
 }

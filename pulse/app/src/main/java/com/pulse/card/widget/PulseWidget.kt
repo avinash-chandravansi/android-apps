@@ -65,7 +65,7 @@ class PulseWidget : AppWidgetProvider() {
             Feed.prune()
             val s = (c as App).prefs.now()
             val slides = Slides.build(c, s)
-            com.pulse.card.wear.WatchSync.pushSlides(c, slides)      // the watch app shows the same slides
+            com.pulse.card.wear.WatchSync.pushSlides(c, Slides.watch(c))      // the watch app shows the same slides
             val mgr = AppWidgetManager.getInstance(c)
             val ids = mgr.getAppWidgetIds(ComponentName(c, PulseWidget::class.java)); if (ids.isEmpty()) return
             // Each widget gets the border timer drawn for its own shape.

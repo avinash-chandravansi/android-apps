@@ -13,7 +13,15 @@ import kotlinx.coroutines.tasks.await
 class WSlide(
     val id: String, val kind: String, val eyebrow: String, val title: String, val text: String, val badge: String, val time: String,
     val urgent: Boolean, val ai: Boolean, val accent: Int, val fgVar: Int, val chip: Int, val hero: ByteArray?, val pkg: String = "",
-)
+    /** Chosen by the agent for this card: vibration pattern, whether it wakes the screen, the public label for the watch face, when it lapses. */
+    val vibe: String = "", val wake: Boolean = false, val label: String = "", val expires: Long = 0,
+    /** Buttons that press the source notification's own action on the phone. */
+    val buttons: List<String> = emptyList(),
+) {
+    val live get() = expires == 0L || expires > System.currentTimeMillis()
+    /** The card's picture (the agent's emoji, or an app icon), decoded once. */
+    val picture: android.graphics.Bitmap? by lazy { hero?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } }
+}
 
 /** A Tommy action: a code, delivery, bill, meeting, call-back or follow-up. */
 class WAction(val id: Long, val type: String, val title: String, val detail: String, val app: String, val payload: String)
@@ -37,15 +45,16 @@ object Store {
     @Volatile var frozen = false
 
     fun apply(path: String, m: DataMap, force: Boolean = false) {
-        if (path.startsWith("/pulse/icon/")) { m.getByteArray("png")?.let { Icons.put(path.removePrefix("/pulse/icon/"), it) }; return }
+        if (path.startsWith("/pulse/icon/")) return      // left over from an old version; ignored
         if (frozen && !force) return
         when (path) {
             "/pulse/slides" -> {
                 val slides = m.getDataMapArrayList("slides").orEmpty().map { d ->
                     WSlide(d.getString("id").orEmpty(), d.getString("kind").orEmpty(), d.getString("eyebrow").orEmpty(), d.getString("title").orEmpty(),
                         d.getString("text").orEmpty(), d.getString("badge").orEmpty(), d.getString("time").orEmpty(), d.getBoolean("urgent"), d.getBoolean("ai"),
-                        d.getInt("accent"), d.getInt("fgVar"), d.getInt("chip"), d.getByteArray("hero"), d.getString("pkg").orEmpty())
-                }
+                        d.getInt("accent"), d.getInt("fgVar"), d.getInt("chip"), d.getByteArray("hero"), d.getString("pkg").orEmpty(),
+                        d.getString("vibe").orEmpty(), d.getBoolean("wake", d.getBoolean("urgent")), d.getString("label").orEmpty(), d.getLong("expires", 0L), d.getStringArrayList("buttons").orEmpty())
+                }.filter { it.live }
                 _state.value = _state.value.let { WState(slides, it.actions, it.stats, true) }
             }
             "/pulse/tommy" -> {
@@ -58,15 +67,19 @@ object Store {
         }
     }
 
+    /** Read the two things the phone keeps for us (cards and Tommy's numbers). Cheap: nothing else is fetched or decoded. */
     suspend fun refresh(c: Context) {
         if (frozen) return
         runCatching {
-            val items = Wearable.getDataClient(c).dataItems.await()
-            try {
-                items.forEach { item -> item.uri.path?.let { apply(it, DataMapItem.fromDataItem(item).dataMap) } }
-            } finally { items.release() }
+            for (path in listOf("/pulse/slides", "/pulse/tommy")) {
+                val items = Wearable.getDataClient(c).getDataItems(android.net.Uri.parse("wear://*$path"), com.google.android.gms.wearable.DataClient.FILTER_LITERAL).await()
+                try { items.forEach { item -> apply(path, DataMapItem.fromDataItem(item).dataMap) } } finally { items.release() }
+            }
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.e("TommyWear", "refresh failed", it) }
     }
+
+    /** For the watch face: only read from the Data Layer when this process has nothing yet (it is told about every later change). */
+    suspend fun ensure(c: Context) { if (!_state.value.synced) refresh(c) }
 
     /** Optimistic: drop it now, the phone confirms a moment later. */
     fun dismissSlide(id: String) { _state.value = _state.value.let { s -> WState(s.slides.filter { it.id != id }, s.actions, s.stats, s.synced) } }
@@ -75,6 +88,13 @@ object Store {
 
 /** Messages back to the phone. */
 object Link {
+    /** A card's button was tapped: the phone presses that action on the notification; the card has done its job. */
+    fun act(c: Context, s: WSlide, index: Int) {
+        send(c, "/pulse/act", "${s.id}|$index")
+        Store.dismissSlide(s.id); Cards.refreshAll(c)
+        runCatching { @Suppress("DEPRECATION") c.getSystemService(android.os.Vibrator::class.java)?.vibrate(android.os.VibrationEffect.createOneShot(40, 180),
+            android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build()) }
+    }
     fun send(c: Context, path: String, data: String = "") {
         val app = c.applicationContext
         Wearable.getNodeClient(app).connectedNodes.addOnSuccessListener { nodes ->

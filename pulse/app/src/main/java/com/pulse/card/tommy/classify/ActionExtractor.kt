@@ -10,7 +10,7 @@ object ActionExtractor {
     private val trackingId = Regex("\\b([A-Z0-9]{10,20})\\b")
     private val payment = Regex("(?i)\\b(due (on|by|today|tomorrow)|payment due|bill (of|for)|pay (now|by)|statement generated|minimum due|emi due)\\b")
     private val amount = Regex("(?i)(?:₹|rs\\.?|inr|\\$|usd)\\s?([\\d,]+(?:\\.\\d+)?)")
-    private val meeting = Regex("(?i)\\b(meeting|call|invite|invitation|starts in|starting soon|scheduled|appointment)\\b")
+    private val meeting = Regex("(?i)\\b(meeting|invite|invitation|starts in|starting soon|appointment)\\b")
     private val timeHint = Regex("(?i)\\b(\\d{1,2}(?::\\d{2})?\\s?(?:am|pm)|today|tomorrow|in \\d+ min)")
     private val missedCall = Regex("(?i)missed call")
     private val followUp = Regex("(?i)\\b(please (reply|respond|confirm)|can you|could you|let me know|reminder:|don't forget|action required)\\b")
@@ -35,10 +35,12 @@ object ActionExtractor {
             val id = trackingId.find(n.text)?.groupValues?.get(1).orEmpty()
             add(ActionType.DELIVERY, delivery.find(body)!!.value.replaceFirstChar { it.uppercase() }, "${n.appName} · ${n.text.take(80)}", id)
         }
-        if (meeting.containsMatchIn(body) && timeHint.containsMatchIn(body) && (n.category == "event" || n.category == "reminder" || n.category == "msg" || n.category == null)) {
+        // Real reminders only (calendar events), not chat messages that happen to mention a meeting and a time.
+        if (meeting.containsMatchIn(body) && timeHint.containsMatchIn(body) && (n.category == "event" || n.category == "reminder")) {
             add(ActionType.MEETING, n.title.take(50), n.text.take(100), timeHint.find(body)?.value.orEmpty())
         }
-        if (out.isEmpty() && followUp.containsMatchIn(body) && (n.category == "msg" || n.category == "email" || n.isConversation)) {
+        // Someone asked you something directly. Group and channel chatter ("Team: Priya") is not a to-do.
+        if (out.isEmpty() && followUp.containsMatchIn(body) && (n.category == "msg" || n.category == "email" || n.isConversation) && !n.title.contains(": ")) {
             add(ActionType.TODO, "Reply to ${n.title.take(40)}", n.text.take(100))
         }
         return out

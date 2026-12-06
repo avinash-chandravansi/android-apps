@@ -31,7 +31,7 @@ object Notifier {
             .setContentTitle("$count alerts muted since your last digest")
             .setContentText(summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(summary + "\n\nFrom: " + apps.joinToString(", ")))
-            .setContentIntent(open(c, "inbox")).setAutoCancel(true).build()
+            .setContentIntent(open(c, "home")).setAutoCancel(true).build()
         c.getSystemService(NotificationManager::class.java).notify(1, n)
     }
 
@@ -41,7 +41,7 @@ object Notifier {
             .setSmallIcon(com.pulse.card.R.drawable.ic_stat_tommy)
             .setContentTitle("${a.appName}: ${a.title}".take(60))
             .setContentText(a.text).setStyle(NotificationCompat.BigTextStyle().bigText(a.text))
-            .setContentIntent(open(c, "inbox")).setAutoCancel(true).build()
+            .setContentIntent(open(c, "home")).setAutoCancel(true).build()
         c.getSystemService(NotificationManager::class.java).notify((1000 + a.id % 100000).toInt(), n)
     }
 }

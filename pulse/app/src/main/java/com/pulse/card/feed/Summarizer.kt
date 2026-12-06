@@ -37,7 +37,7 @@ object Summarizer {
 
     fun schedule(c: Context, delaySec: Long) {
         val s = (c.applicationContext as App).prefs.now()
-        if (!s.aiReady) return
+        if (!s.aiReady || com.pulse.card.agent.AiMode.off) return
         if (s.engine == AiEngine.CLOUD) { CloudBatch.kick(c); return }
         val constraints = Constraints.Builder().setRequiresBatteryNotLow(true).setRequiresCharging(s.chargingOnly)
             .setRequiredNetworkType(if (s.engine == AiEngine.CLOUD) NetworkType.CONNECTED else NetworkType.NOT_REQUIRED).build()
@@ -52,7 +52,7 @@ object Summarizer {
             val c = applicationContext
             if (c.getSystemService(PowerManager::class.java).isInteractive) return Result.success()   // screen came back on
             val s = (c as App).prefs.now()
-            if (!s.aiReady) return Result.success()
+            if (!s.aiReady || com.pulse.card.agent.AiMode.off) return Result.success()
             var local: LocalLlm? = null
             try {
                 // Keep going while new things arrive, up to a small cap per batch.

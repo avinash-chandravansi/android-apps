@@ -25,7 +25,7 @@ object Snooze {
 
     @Synchronized private fun load(c: Context) {
         if (loaded) return; loaded = true
-        c.getSharedPreferences("snooze", Context.MODE_PRIVATE).all.forEach { (k, v) -> (v as? Long)?.let { until[k] = it } }
+        runCatching { c.getSharedPreferences("snooze", Context.MODE_PRIVATE).all }.getOrNull()?.forEach { (k, v) -> (v as? Long)?.let { until[k] = it } }
     }
     @Synchronized fun isSnoozed(c: Context, id: String): Boolean { load(c); return (until[id] ?: 0L) > System.currentTimeMillis() }
     @Synchronized fun set(c: Context, id: String, till: Long = System.currentTimeMillis() + FOR_MS) {
@@ -42,49 +42,55 @@ object Snooze {
 }
 
 /**
- * Urgent alerts on the wrist: wake the screen and buzz when Gemini rates something urgent, then remind a few times
- * (every [REMIND_MS], up to [MAX_REMINDS]) until you open it, mark it seen or snooze it.
+ * Cards from the agent. Each new card is felt once, in the vibration the agent chose for it; a card marked "wake" also lights the screen
+ * with a full-page popup. Nothing repeats: the card then waits on the watch face until you open, dismiss or snooze it, or it lapses.
  */
 object Alerts {
     const val REMIND_MS = 5 * 60_000L
-    /** At most one full-screen popup (and buzz) every 10 minutes... */
-    const val POPUP_GAP_MS = 10 * 60_000L
-    /** ...and the same app at most once every 30 minutes. */
-    const val APP_GAP_MS = 30 * 60_000L
-    /** No repeat buzzes: one strong alert per urgent item (snooze is in the detail view). Repeats were most of the watch buzzing. */
+    /** Two popups never stack: at most one full-screen popup a minute (a second card in that minute still buzzes and shows on the face). */
+    const val POPUP_GAP_MS = 60_000L
     const val MAX_REMINDS = 0
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Vibration patterns the agent can pick from: off/on timings in ms. */
+    private val PATTERNS = mapOf(
+        "tap" to longArrayOf(0, 120),
+        "double" to longArrayOf(0, 170, 130, 170),
+        "triple" to longArrayOf(0, 300, 150, 300, 150, 300, 150, 600),
+        "long" to longArrayOf(0, 900),
+        "heartbeat" to longArrayOf(0, 90, 110, 90, 520, 90, 110, 90),
+        "alarm" to longArrayOf(0, 420, 130, 420, 130, 420, 130, 420, 130, 950),
+    )
 
     fun onSlides(c: Context, slides: List<WSlide>) {
         val prefs = c.getSharedPreferences("alerts", Context.MODE_PRIVATE)
         val alerted = prefs.getStringSet("alerted", emptySet()).orEmpty()
-        val urgent = slides.filter { it.urgent && !Snooze.isSnoozed(c, it.id) }
-        val fresh = urgent.filter { it.id !in alerted }
-        if (fresh.isNotEmpty()) {
-            prefs.edit().putStringSet("alerted", (alerted + fresh.map { it.id }).toList().takeLast(60).toSet()).apply()
-            // Anti-spam: one popup + buzz per 10 minutes, and never the same app twice within 30 minutes. Anything held back still shows on the face.
-            val now = System.currentTimeMillis()
-            val pick = fresh.firstOrNull { now - prefs.getLong("app:${it.pkg}", 0L) >= APP_GAP_MS }
-            if (pick != null && now - prefs.getLong("lastPopup", 0L) >= POPUP_GAP_MS) {
-                prefs.edit().putLong("lastPopup", now).putLong("app:${pick.pkg}", now).apply()
-                fire(c); schedule(c, 1)
-                UrgentPopup.show(c, pick)
-            } else android.util.Log.i("TommyWear", "urgent held quietly (cooldown): ${fresh.size} item(s)")
+        val fresh = slides.filter { it.live && it.id !in alerted && !Snooze.isSnoozed(c, it.id) }
+        if (fresh.isEmpty()) return
+        prefs.edit().putStringSet("alerted", (alerted + fresh.map { it.id }).toList().takeLast(60).toSet()).apply()
+        // Several at once: feel the strongest one, show the popup for the newest that asked to wake the screen.
+        val strongest = fresh.maxByOrNull { PATTERNS[it.vibe.ifBlank { if (it.wake) "triple" else "none" }]?.sum() ?: 0L }!!
+        val wake = fresh.firstOrNull { it.wake }
+        fire(c, strongest.vibe.ifBlank { if (strongest.wake) "triple" else "none" }, wake != null)
+        val now = System.currentTimeMillis()
+        if (wake != null && now - prefs.getLong("lastPopup", 0L) >= POPUP_GAP_MS) {
+            prefs.edit().putLong("lastPopup", now).apply()
+            UrgentPopup.show(c, wake)
         }
-        if (urgent.isEmpty()) cancel(c)
+        android.util.Log.i("TommyWear", "new card(s): ${fresh.size}, vibration=${strongest.vibe}, wake=${wake != null}")
     }
 
-    /** Wake the display briefly and give a firm double buzz. */
-    fun fire(c: Context) {
-        runCatching {
+    /** Buzz in the chosen pattern; [wake] also lights the display briefly. */
+    fun fire(c: Context, vibe: String = "triple", wake: Boolean = true) {
+        if (wake) runCatching {
             @Suppress("DEPRECATION")
             c.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "tommy:urgent").acquire(10_000)
         }
-        // Three firm buzzes and a long one: impossible to mistake for a normal notification.
-        val effect = VibrationEffect.createWaveform(longArrayOf(0, 300, 150, 300, 150, 300, 150, 600), intArrayOf(0, 255, 0, 255, 0, 255, 0, 255), -1)
-        // USAGE_ALARM: this watch refuses vibration with the notification usage (status IGNORED_APP_OPS), and a critical alert is alarm-like anyway.
+        val pattern = PATTERNS[vibe] ?: return        // "none": a silent card
+        val amp = IntArray(pattern.size) { i -> if (i % 2 == 0) 0 else if (vibe == "heartbeat" || vibe == "tap") 170 else 255 }
+        // USAGE_ALARM: this watch refuses vibration with the notification usage (status IGNORED_APP_OPS).
         val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
-        @Suppress("DEPRECATION") c.getSystemService(Vibrator::class.java)?.vibrate(effect, attrs)
+        @Suppress("DEPRECATION") c.getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(pattern, amp, -1), attrs)
     }
 
     private fun pending(c: Context, n: Int) = PendingIntent.getBroadcast(c, 7, Intent(c, ReminderReceiver::class.java).putExtra("n", n), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -94,12 +100,13 @@ object Alerts {
     }
     fun cancel(c: Context) { c.getSystemService(AlarmManager::class.java).cancel(pending(c, 0)) }
 
+    /** A snooze just ended: the card is back, felt once more in its own pattern. */
     fun onReminder(c: Context, n: Int) {
         scope.launch {
             Store.refresh(c)
-            val live = Store.state.value.slides.filter { it.urgent && !Snooze.isSnoozed(c, it.id) }
+            val back = Store.state.value.slides.firstOrNull { it.live && it.wake && !Snooze.isSnoozed(c, it.id) }
             Cards.refreshAll(c)
-            if (live.isNotEmpty()) { fire(c); schedule(c, if (n < 0) 1 else n + 1) }   // n < 0: a snooze just ended
+            if (back != null && n < 0) fire(c, back.vibe.ifBlank { "double" }, true)
         }
     }
 }

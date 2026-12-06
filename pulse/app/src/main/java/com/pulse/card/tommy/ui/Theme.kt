@@ -1,26 +1,34 @@
 package com.pulse.card.tommy.ui
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import com.pulse.card.R
 import com.pulse.card.tommy.data.Priority
 
-// Indigo + mint palette, light and dark.
-private val Dark = darkColorScheme(
-    primary = Color(0xFF9DB4FF), onPrimary = Color(0xFF0B1A4A), primaryContainer = Color(0xFF2C3E8F), onPrimaryContainer = Color(0xFFDDE4FF),
-    secondary = Color(0xFF5CE2B0), onSecondary = Color(0xFF003828), secondaryContainer = Color(0xFF0F4E3A), onSecondaryContainer = Color(0xFFB6F2DA),
-    tertiary = Color(0xFFFFB86B), background = Color(0xFF0E1017), onBackground = Color(0xFFE6E7EE),
-    surface = Color(0xFF0E1017), onSurface = Color(0xFFE6E7EE), surfaceVariant = Color(0xFF1A1D28), onSurfaceVariant = Color(0xFFA7ABBD),
-    surfaceContainer = Color(0xFF161925), surfaceContainerHigh = Color(0xFF1E2230), outline = Color(0xFF3A3F52), error = Color(0xFFFF7A7A),
-)
-private val Light = lightColorScheme(
-    primary = Color(0xFF3650C8), onPrimary = Color.White, primaryContainer = Color(0xFFDDE4FF), onPrimaryContainer = Color(0xFF0B1A4A),
-    secondary = Color(0xFF007A56), onSecondary = Color.White, secondaryContainer = Color(0xFFB6F2DA), onSecondaryContainer = Color(0xFF003828),
-    tertiary = Color(0xFF9A5B00), background = Color(0xFFF6F7FB), onBackground = Color(0xFF171923),
-    surface = Color(0xFFF6F7FB), onSurface = Color(0xFF171923), surfaceVariant = Color(0xFFE6E8F0), onSurfaceVariant = Color(0xFF50556A),
-    surfaceContainer = Color(0xFFFFFFFF), surfaceContainerHigh = Color(0xFFEEF0F6), outline = Color(0xFFC4C8D6), error = Color(0xFFB3261E),
-)
+/** Outfit (variable, SIL Open Font License): geometric and friendly, with tight numerals for the big figures. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+val Outfit = FontFamily(listOf(300, 400, 500, 600, 700, 800).map { w -> Font(R.font.outfit, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w))) })
+
+private val Type = Typography().run {
+    fun TextStyle.o() = copy(fontFamily = Outfit)
+    Typography(displayLarge.o(), displayMedium.o(), displaySmall.o(), headlineLarge.o(), headlineMedium.o(), headlineSmall.o(),
+        titleLarge.o(), titleMedium.o(), titleSmall.o(), bodyLarge.o(), bodyMedium.o(), bodySmall.o(), labelLarge.o(), labelMedium.o(), labelSmall.o())
+}
+
+// Fallback palette below Android 12 (no wallpaper colours).
+private val FallbackDark = darkColorScheme(primary = Color(0xFF7CF0B8), onPrimary = Color(0xFF00382A), primaryContainer = Color(0xFF0E4A38), onPrimaryContainer = Color(0xFFB6F7DA),
+    secondary = Color(0xFF9DB4FF), tertiary = Color(0xFFFFB86B), error = Color(0xFFFF7A7A))
+private val FallbackLight = lightColorScheme(primary = Color(0xFF006C4F), secondary = Color(0xFF3650C8), tertiary = Color(0xFF9A5B00))
 
 val Priority.tint: Color @Composable get() = when (this) {
     Priority.URGENT -> MaterialTheme.colorScheme.error
@@ -29,6 +37,23 @@ val Priority.tint: Color @Composable get() = when (this) {
     Priority.SILENT -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
+/**
+ * Wallpaper colours (Material You) for the accents, on the same true-black canvas as the widget and the watch face in dark mode:
+ * cards are a barely tinted black with a hairline edge, so colour is saved for what matters.
+ */
 @Composable
-fun TommyTheme(content: @Composable () -> Unit) =
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
+fun TommyTheme(content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme(); val ctx = LocalContext.current
+    val base = when {
+        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        dark -> FallbackDark
+        else -> FallbackLight
+    }
+    val scheme = if (!dark) base else {
+        fun tint(a: Float) = lerp(Color(0xFF0B0B0D), base.primary, a)
+        base.copy(background = Color.Black, surface = Color.Black, surfaceContainerLowest = Color.Black, surfaceContainerLow = tint(0.03f),
+            surfaceContainer = tint(0.055f), surfaceContainerHigh = tint(0.10f), surfaceContainerHighest = tint(0.15f),
+            surfaceVariant = tint(0.13f), outlineVariant = lerp(Color(0xFF1C1C20), base.primary, 0.14f))
+    }
+    MaterialTheme(colorScheme = scheme, typography = Type, content = content)
+}

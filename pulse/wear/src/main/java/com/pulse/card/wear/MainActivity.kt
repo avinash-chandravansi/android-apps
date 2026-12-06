@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             Store.refresh(this@MainActivity)
             // Ask the phone for a fresh copy of everything (and for the app icons, if this watch has none yet).
-            Link.send(this@MainActivity, "/pulse/hello", if (Icons.count() == 0) "icons" else "")
+            Link.send(this@MainActivity, "/pulse/hello")
         }
     }
 }
