@@ -1,0 +1,4 @@
+127.0.0.1       localhost
+::1             ip6-localhost
+# Lava's sales tracker (sends IMEI and GPS location in plain HTTP). Blocked by tablet fix.
+0.0.0.0         trsrytracker.indlava.com
