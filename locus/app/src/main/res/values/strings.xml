@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Locus</string>
+    <string name="tile_label">Fix location</string>
+</resources>
