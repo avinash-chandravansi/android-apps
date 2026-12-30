@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Family Guard control</title>
+<style>
+  :root { --bg:#f6f7fb; --card:#fff; --fg:#171923; --dim:#5a6072; --line:#d9dce6; --pri:#123b5c; --on:#fff; --block:#b3261e; --allow:#1b6e3c; --sched:#123b5c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0e1017; --card:#171a25; --fg:#e6e7ee; --dim:#a7abbd; --line:#32374a; --pri:#9dc4e8; --on:#0b1a26; --block:#ff8a80; --allow:#6fdc9a; --sched:#9dc4e8; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:560px; margin:0 auto; padding:16px; }
+  h1 { font-size:26px; margin:12px 0 4px; } p { color:var(--dim); margin:4px 0 12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:16px; margin:12px 0; }
+  .name { font-weight:700; font-size:18px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .seg { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  button { font:inherit; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--fg); padding:10px 16px; min-height:44px; cursor:pointer; }
+  .seg button { flex:1; }
+  .seg.four { display:grid; grid-template-columns:1fr 1fr; }
+  button[aria-pressed="true"][data-m="BLOCK"] { background:var(--block); color:var(--on); border-color:var(--block); }
+  button[aria-pressed="true"][data-m="ALLOW"] { background:var(--allow); color:var(--on); border-color:var(--allow); }
+  button[aria-pressed="true"][data-m="SCHEDULE"], button[aria-pressed="true"][data-m=""] { background:var(--sched); color:var(--on); border-color:var(--sched); }
+  .primary { background:var(--pri); color:var(--on); border-color:var(--pri); width:100%; font-weight:600; }
+  .link { border:0; padding:4px 8px; min-height:0; color:var(--dim); text-decoration:underline; }
+  label { display:block; font-size:13px; color:var(--dim); margin-top:10px; }
+  input { font:inherit; width:100%; padding:10px 12px; border-radius:12px; border:1px solid var(--line); background:transparent; color:var(--fg); }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  .status { font-size:14px; margin-top:6px; color:var(--dim); } .status.bad { color:var(--block); font-weight:600; } .status.good { color:var(--allow); }
+  #msg { min-height:24px; font-weight:600; } .ok { color:var(--allow); } .err { color:var(--block); }
+  details summary { cursor:pointer; font-weight:600; } code { font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Family Guard</h1>
+  <p>Choose what each phone does, then press Save. Phones follow within about 15 minutes, or about a minute after someone opens a blocked app.</p>
+  <div id="msg" role="status"></div>
+
+  <div id="devices"></div>
+
+  <div class="card">
+    <div class="row"><input id="newName" placeholder="new device name, e.g. riya" autocapitalize="none"><button id="add" style="flex:0 0 auto">Add device</button></div>
+  </div>
+
+  <button class="primary" id="save">Save</button>
+
+  <div class="card">
+    <details id="setup">
+      <summary>Connection</summary>
+      <p>Saved only in this browser. The token is never put in the page or the repository.</p>
+      <label>GitHub user or organisation<input id="owner" autocapitalize="none"></label>
+      <label>Repository<input id="repo" autocapitalize="none"></label>
+      <label>File path<input id="path" value="control.txt" autocapitalize="none"></label>
+      <label>Branch<input id="branch" value="main" autocapitalize="none"></label>
+      <label>Check-in repository, optional (user/name; where phones report in)<input id="status" autocapitalize="none" placeholder="you/family-status"></label>
+      <label>Access token (fine-grained: Contents Read and write on the control repository, Issues Read on the check-in repository)<input id="token" type="password" autocomplete="off"></label>
+      <div class="seg"><button id="connect">Save connection and load</button><button id="forget">Forget token</button></div>
+    </details>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const F = ["owner", "repo", "path", "branch", "status", "token"];
+let state = { all: { mode: "SCHEDULE", hours: "15:00-21:00" }, devices: [] }, sha = null, dirty = false, seen = {};
+
+function msg(t, cls) { const m = $("msg"); m.textContent = t; m.className = cls || ""; }
+function cfg() { const c = {}; F.forEach(k => c[k] = $(k).value.trim()); return c; }
+function loadCfg() {
+  // Guess owner/repo from a github.io address so there is less to type.
+  const h = location.hostname.match(/^([^.]+)\.github\.io$/), seg = location.pathname.split("/").filter(Boolean);
+  F.forEach(k => { let v = null; try { v = localStorage.getItem("fg_" + k); } catch (e) {} if (v) $(k).value = v; });
+  if (!$("owner").value && h) $("owner").value = h[1];
+  if (!$("repo").value && h) $("repo").value = seg.length > 1 || (seg[0] && !seg[0].includes(".")) ? seg[0] : h[1] + ".github.io";
+}
+function saveCfg() { const c = cfg(); F.forEach(k => { try { localStorage.setItem("fg_" + k, c[k]); } catch (e) {} }); }
+
+// ---- the control file format (same rules as the app) ----
+function parse(text) {
+  const out = { all: { mode: "", hours: "" }, devices: [] }; let cur = out.all;
+  for (const line of text.split(/\r?\n/)) {
+    let m;
+    if ((m = line.match(/^\s*DEVICE\s*[:=]\s*([A-Za-z0-9_.-]+)/i))) { cur = { name: m[1].toLowerCase(), mode: "", hours: "" }; out.devices.push(cur); }
+    else if ((m = line.match(/^\s*MODE\s*[:=]\s*(SCHEDULE|BLOCK|ALLOW)\b/i))) cur.mode = m[1].toUpperCase();
+    else if ((m = line.match(/^\s*HOURS\s*[:=]\s*(\d{1,2}(?::\d{2})?\s*-\s*\d{1,2}(?::\d{2})?)/i))) cur.hours = m[1].replace(/\s/g, "");
+  }
+  if (!out.all.mode) out.all.mode = "SCHEDULE"; if (!out.all.hours) out.all.hours = "15:00-21:00";
+  return out;
+}
+function build(s) {
+  let t = "Family Guard control file. Phones read this. Edit it with admin.html or by hand.\n\nMODE: " + s.all.mode + "\nHOURS: " + s.all.hours + "\n";
+  for (const d of s.devices) { t += "\nDEVICE: " + d.name + "\n"; if (d.mode) t += "MODE: " + d.mode + "\n"; if (d.hours) t += "HOURS: " + d.hours + "\n"; }
+  return t;
+}
+const validHours = h => /^\d{1,2}(:\d{2})?-\d{1,2}(:\d{2})?$/.test(h);
+
+// ---- screen ----
+function card(title, obj, isAll, index) {
+  const el = document.createElement("div"); el.className = "card";
+  const head = document.createElement("div"); head.className = "name"; head.append(title);
+  if (!isAll) { const rm = document.createElement("button"); rm.className = "link"; rm.textContent = "Remove"; rm.onclick = () => { state.devices.splice(index, 1); dirty = true; render(); }; head.append(rm); }
+  el.append(head);
+  if (!isAll) el.append(statusLine(obj.name));
+  const seg = document.createElement("div"); seg.className = isAll ? "seg" : "seg four";
+  const opts = isAll ? [["SCHEDULE", "Schedule"], ["BLOCK", "Block"], ["ALLOW", "Allow"]] : [["", "Same as everyone"], ["SCHEDULE", "Schedule"], ["BLOCK", "Block"], ["ALLOW", "Allow"]];
+  for (const [m, label] of opts) {
+    const b = document.createElement("button"); b.textContent = label; b.dataset.m = m; b.setAttribute("aria-pressed", String(obj.mode === m));
+    b.onclick = () => { obj.mode = m; dirty = true; render(); }; seg.append(b);
+  }
+  el.append(seg);
+  const lab = document.createElement("label"); lab.textContent = isAll ? "Blocked hours when on Schedule (24-hour, e.g. 15:00-21:00)" : "Own hours (leave empty to use everyone's)";
+  const inp = document.createElement("input"); inp.value = obj.hours; inp.placeholder = isAll ? "15:00-21:00" : state.all.hours; inp.inputMode = "text";
+  inp.oninput = () => { obj.hours = inp.value.trim(); dirty = true; }; lab.append(inp); el.append(lab);
+  return el;
+}
+function ago(ms) { const m = Math.round(ms / 60000); return m < 2 ? "just now" : m < 90 ? m + " min ago" : m < 2880 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago"; }
+// What the phone last reported. Stale (over an hour) or switched-off protection is shown as a problem.
+function statusLine(name) {
+  const el = document.createElement("div"); el.className = "status"; const s = seen[name];
+  if (!cfg().status) { el.textContent = ""; return el; }
+  if (!s) { el.textContent = "Has not checked in yet"; return el; }
+  const age = Date.now() - s.time, off = [];
+  if (s.service !== "on") off.push("blocking service OFF"); if (s.lock !== "on") off.push("uninstall lock OFF"); if (s.emergency === "ON") off.push("emergency off is ON");
+  const stale = age > 3600000;
+  el.textContent = "Checked in " + ago(age) + (stale ? " (not reporting)" : "") + " · " + (off.length ? off.join(" · ") : "protected") + (s.now ? " · " + s.now : "");
+  el.className = "status " + (off.length || stale ? "bad" : "good");
+  return el;
+}
+function render() {
+  const box = $("devices"); box.textContent = "";
+  box.append(card("Everyone (default)", state.all, true));
+  state.devices.forEach((d, i) => box.append(card(d.name, d, false, i)));
+  // Phones that reported in but are not in the list yet.
+  for (const name of Object.keys(seen).sort()) if (!state.devices.some(d => d.name === name)) {
+    const el = document.createElement("div"); el.className = "card"; const head = document.createElement("div"); head.className = "name"; head.append("New phone: " + name);
+    const add = document.createElement("button"); add.textContent = "Add"; add.onclick = () => { state.devices.push({ name, mode: "", hours: "" }); dirty = true; render(); };
+    head.append(add); el.append(head, statusLine(name)); box.append(el);
+  }
+  $("save").textContent = dirty ? "Save changes" : "Save";
+}
+
+// ---- GitHub ----
+const b64e = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+const b64d = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, "")), c => c.charCodeAt(0)));
+function api(c, method, body) {
+  const url = "https://api.github.com/repos/" + encodeURIComponent(c.owner) + "/" + encodeURIComponent(c.repo) + "/contents/" + c.path.split("/").map(encodeURIComponent).join("/") + (method === "GET" ? "?ref=" + encodeURIComponent(c.branch) + "&t=" + Date.now() : "");
+  return fetch(url, { method, cache: "no-store", headers: { "Accept": "application/vnd.github+json", "Authorization": "Bearer " + c.token, "X-GitHub-Api-Version": "2022-11-28" }, body: body ? JSON.stringify(body) : undefined });
+}
+function explain(status) {
+  return status === 401 ? "GitHub rejected the token. Create a new one and paste it under Connection."
+    : status === 403 ? "The token is not allowed to do this. It needs Contents: Read and write on this repository."
+    : status === 404 ? "File or repository not found. Check user, repository, path and branch under Connection."
+    : status === 409 || status === 422 ? "The file changed somewhere else. Reloaded the latest version: make your change again."
+    : "GitHub answered " + status + ".";
+}
+async function loadStatus() {
+  const c = cfg(); seen = {};
+  if (!c.status || !/^[\w.-]+\/[\w.-]+$/.test(c.status) || !c.token) return;
+  try {
+    const r = await fetch("https://api.github.com/repos/" + c.status + "/issues?state=open&per_page=100&t=" + Date.now(), { cache: "no-store", headers: { "Accept": "application/vnd.github+json", "Authorization": "Bearer " + c.token, "X-GitHub-Api-Version": "2022-11-28" } });
+    if (!r.ok) { msg("Could not read check-ins (" + r.status + "). The token needs Issues: Read on " + c.status + ".", "err"); return; }
+    for (const i of await r.json()) {
+      const m = (i.title || "").match(/^Family Guard device:\s*([a-z0-9_.-]+)/i); if (!m || i.pull_request) continue;
+      const get = k => ((i.body || "").match(new RegExp("^" + k + ":\\s*(.*)$", "m")) || [])[1] || "";
+      const t = Date.parse(get("seen")) || Date.parse(i.updated_at);
+      seen[m[1].toLowerCase()] = { time: t, service: get("blocking_service"), lock: get("uninstall_lock"), emergency: get("emergency_off"), now: get("now") };
+    }
+  } catch (e) {}
+}
+async function load() {
+  await loadStatus();
+  const c = cfg();
+  if (!c.owner || !c.repo || !c.token) { $("setup").open = true; msg("Fill in Connection to start.", ""); render(); return; }
+  msg("Loading…");
+  try {
+    const r = await api(c, "GET");
+    if (r.status === 404) { sha = null; state = parse(""); dirty = true; render(); msg("No control file yet. Press Save to create it.", ""); return; }
+    if (!r.ok) { msg(explain(r.status), "err"); $("setup").open = true; return; }
+    const j = await r.json(); sha = j.sha; state = parse(b64d(j.content)); dirty = false; render(); msg("Loaded.", "ok");
+  } catch (e) { msg("Could not reach GitHub. Check your connection.", "err"); }
+}
+async function save() {
+  const c = cfg();
+  if (!c.token) { $("setup").open = true; msg("Add the access token under Connection.", "err"); return; }
+  for (const o of [state.all, ...state.devices]) if (o.hours && !validHours(o.hours)) { msg("Hours must look like 15:00-21:00 (" + (o.name || "everyone") + ").", "err"); return; }
+  msg("Saving…");
+  try {
+    const r = await api(c, "PUT", { message: "Family Guard: update control", content: b64e(build(state)), branch: c.branch, ...(sha ? { sha } : {}) });
+    if (!r.ok) { msg(explain(r.status), "err"); if (r.status === 409 || r.status === 422) load(); return; }
+    sha = (await r.json()).content.sha; dirty = false; render(); msg("Saved. Phones pick it up in a few minutes.", "ok");
+  } catch (e) { msg("Could not reach GitHub. Nothing was saved.", "err"); }
+}
+
+$("connect").onclick = () => { saveCfg(); $("setup").open = false; load(); };
+$("forget").onclick = () => { $("token").value = ""; try { localStorage.removeItem("fg_token"); } catch (e) {} msg("Token forgotten on this browser.", ""); };
+$("save").onclick = save;
+$("add").onclick = () => {
+  const n = $("newName").value.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, "");
+  if (!n) { msg("Type a device name first (letters and numbers).", "err"); return; }
+  if (state.devices.some(d => d.name === n)) { msg("That device is already listed.", "err"); return; }
+  state.devices.push({ name: n, mode: "", hours: "" }); $("newName").value = ""; dirty = true; render();
+};
+window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+loadCfg(); render(); load();
+</script>
+</body>
+</html>

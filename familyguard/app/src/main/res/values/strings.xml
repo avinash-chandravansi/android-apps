@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Family Guard</string>
+    <string name="service_summary">Blocks chosen social apps at set times</string>
+    <string name="service_desc">Family Guard sees which app is open so it can show a "blocked" screen over the social apps and sites your family chose, during the hours they are off. It does not read messages, record the screen, or send anything about this phone anywhere.</string>
+</resources>
