@@ -1,0 +1,10 @@
+Family Guard control file. Phones read this. Edit it with admin.html or by hand.
+
+MODE: SCHEDULE
+HOURS: 15:00-21:00
+
+DEVICE: phone1
+MODE: SCHEDULE
+
+DEVICE: phone2
+MODE: SCHEDULE
