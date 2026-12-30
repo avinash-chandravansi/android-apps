@@ -27,6 +27,14 @@ class RulesTest {
         assertTrue(Rules.isBlocked(p, "com.instagram.android", 0, at(16)))
         assertFalse(Rules.isBlocked(p, "com.whatsapp", 0, at(16)))
     }
+    @Test fun defaultListIsFacebookInstagramYouTubeSnapchatAndNeverWhatsApp() {
+        val d = Policy(apps = Rules.DEFAULT_ON)
+        for (pkg in listOf("com.facebook.katana", "com.instagram.android", "com.google.android.youtube", "com.snapchat.android")) assertTrue(pkg, Rules.isBlocked(d, pkg, 0, at(16)))
+        for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b", "com.twitter.android", "org.telegram.messenger")) assertFalse(pkg, Rules.isBlocked(d, pkg, 0, at(16)))
+        assertFalse("WhatsApp can't even be ticked", Rules.KNOWN_APPS.keys.any { "whatsapp" in it })
+        assertNull("WhatsApp Web stays open", Rules.siteApp(d, "web.whatsapp.com"))
+        assertNotNull(Rules.siteApp(d, "m.youtube.com")); assertNull(Rules.siteApp(d, "x.com"))
+    }
     @Test fun browserSites() {
         assertEquals("com.instagram.android", Rules.siteApp(p, "https://www.instagram.com/reels/"))
         assertEquals("com.google.android.youtube", Rules.siteApp(p, "m.youtube.com/watch?v=1"))

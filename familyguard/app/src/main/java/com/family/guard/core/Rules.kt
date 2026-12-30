@@ -15,7 +15,7 @@ data class Policy(
 )
 
 object Rules {
-    /** Social apps offered at setup; the pre-ticked ones are [DEFAULT_ON]. WhatsApp and phone/SMS are never listed. */
+    /** Social apps offered at setup; the pre-ticked ones are [DEFAULT_ON]. WhatsApp, phone and SMS are not in this list, so they can never be blocked. */
     val KNOWN_APPS = linkedMapOf(
         "com.instagram.android" to "Instagram", "com.instagram.lite" to "Instagram Lite",
         "com.facebook.katana" to "Facebook", "com.facebook.lite" to "Facebook Lite",
@@ -27,7 +27,8 @@ object Rules {
         "com.next.innovation.takatak" to "MX TakaTak", "org.telegram.messenger" to "Telegram", "com.discord" to "Discord",
         "com.google.android.youtube" to "YouTube", "com.facebook.orca" to "Messenger",
     )
-    val DEFAULT_ON = KNOWN_APPS.keys - setOf("org.telegram.messenger", "com.discord", "com.google.android.youtube", "com.facebook.orca")
+    /** Ticked by default: Facebook, Instagram, YouTube and Snapchat. Everything else is an optional tick. */
+    val DEFAULT_ON = setOf("com.facebook.katana", "com.facebook.lite", "com.instagram.android", "com.instagram.lite", "com.google.android.youtube", "com.snapchat.android")
 
     /** Sites blocked in browsers while blocking is on, matched against the address bar. */
     val SITES = mapOf(
