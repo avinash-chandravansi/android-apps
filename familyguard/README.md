@@ -31,6 +31,8 @@ messages or reports which apps were opened. Install it with the phone owner's kn
   as blocked, so changing the clock doesn't open the apps.
 - Master password: created on the phone, stored only there as a PBKDF2 hash, works offline. Needed
   for settings, pause, Emergency off, and to reach the settings pages that could switch the app off.
+- Remove: Parent settings → "Remove from this phone" (master password) stops blocking, releases the
+  uninstall lock and opens Android's uninstall prompt.
 - Uninstall lock: device admin (no admin powers used). Android refuses to uninstall while it is on.
 
 ## Control file format

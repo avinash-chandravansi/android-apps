@@ -289,6 +289,23 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
             }
         }
 
+        if (!firstRun) Panel("Remove Family Guard") {
+            var confirm by remember { mutableStateOf(false) }
+            Line("Takes it off this phone completely: blocking stops, the uninstall lock is released, and Android asks to uninstall the app.")
+            OutlinedButton({ confirm = true }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove from this phone") }
+            if (confirm) AlertDialog({ confirm = false }, title = { Text("Remove Family Guard?") },
+                text = { Text("Blocking stops now. Next, Android will ask you to confirm the uninstall. All settings on this phone are deleted with the app.") },
+                confirmButton = { TextButton({
+                    confirm = false
+                    store.masterOff = true                                           // stop blocking immediately
+                    store.parentUntil = System.currentTimeMillis() + 10 * 60_000     // let the uninstall screens through
+                    ctx.getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(AdminReceiver.component(ctx))
+                    scope.launch { delay(900)                                        // give Android a moment to release the admin lock
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+                dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } })
+        }
+
         Button(onDone, Modifier.fillMaxWidth().height(52.dp), enabled = hasPw && (!firstRun || accOn)) { Text(if (firstRun) (if (!hasPw) "Create a password first" else if (!accOn) "Turn on blocking to finish" else "Finish") else "Done") }
         Spacer(Modifier.height(24.dp))
     }
