@@ -105,6 +105,14 @@ class RulesTest {
         assertNull("not 6 digits", Totp.verify(key, "5924", now, 0))
         assertNull("no key set", Totp.verify("", "005924", now, 0))
     }
+    @Test fun samePhraseGivesTheSameKeyOnEveryPhone() {
+        val a = Totp.secretFromPhrase("blue mango river 42"); val b = Totp.secretFromPhrase("  Blue  Mango River 42 ")
+        assertEquals(a, b); assertEquals(32, a.length)
+        assertNotEquals(a, Totp.secretFromPhrase("blue mango river 43"))
+        // A code made from the phrase on the parent's side is accepted by a phone that typed the same phrase.
+        val now = 1_800_000_000_000L
+        assertNotNull(Totp.verify(b, Totp.code(Totp.unbase32(a), Totp.counter(now)), now, 0))
+    }
     @Test fun authenticatorLink() {
         assertEquals("otpauth://totp/Family%20Guard:riya?secret=ABC&issuer=Family%20Guard&algorithm=SHA1&digits=6&period=30", Totp.uri("ABC", "riya"))
     }

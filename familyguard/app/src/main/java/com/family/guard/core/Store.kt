@@ -21,6 +21,7 @@ class Store(ctx: Context) {
     // ---- one-time codes: the parent reads a code from their authenticator app to pause blocking ----
     val otpSecret get() = p.getString("otp_secret", "") ?: ""
     fun newOtpSecret(): String = Totp.newSecret().also { p.edit().putString("otp_secret", it).putLong("otp_last", 0).apply() }
+    fun setOtpSecret(base32: String) = p.edit().putString("otp_secret", base32).putLong("otp_last", 0).apply()
     fun clearOtp() = p.edit().remove("otp_secret").remove("otp_last").apply()
     var otpMinutes: Int get() = p.getInt("otp_minutes", 30); set(v) = p.edit().putInt("otp_minutes", v).apply()
     fun otpLockedOutMs(now: Long = System.currentTimeMillis()) = (p.getLong("otp_retry_at", 0) - now).coerceAtLeast(0)

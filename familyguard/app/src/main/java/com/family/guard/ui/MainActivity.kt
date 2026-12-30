@@ -187,7 +187,22 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
             var minutes by remember { mutableIntStateOf(store.otpMinutes) }
             var show by remember { mutableStateOf(false) }
             Line("When someone needs a blocked app, you read them a 6-digit code from your authenticator app. They type it on the blocked screen and it unlocks for a while. No internet needed; each code works once.")
-            if (secret.isBlank()) Button({ secret = store.newOtpSecret(); show = true }) { Text("Set up codes") }
+            if (secret.isBlank()) {
+                var phrase by remember { mutableStateOf("") }
+                var working by remember { mutableStateOf(false) }
+                Text("One key for all your family's phones", style = MaterialTheme.typography.titleSmall)
+                Line("Type the same family key phrase on every phone. They all get the same key, so you scan the QR once and one authenticator entry works everywhere.")
+                OutlinedTextField(phrase, { phrase = it }, Modifier.fillMaxWidth(), label = { Text("Family key phrase (${Totp.MIN_PHRASE}+ characters)") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), supportingText = { Text("Several words work best. Don't reuse the master password.") })
+                Button({ working = true; scope.launch {
+                    val key = withContext(Dispatchers.Default) { Totp.secretFromPhrase(phrase) }
+                    store.setOtpSecret(key); secret = key; show = true; working = false; phrase = "" } },
+                    enabled = phrase.trim().length >= Totp.MIN_PHRASE && !working) { Text(if (working) "Making key…" else "Use this phrase") }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Or a separate key for this phone only", style = MaterialTheme.typography.titleSmall)
+                Line("A code then works on this phone alone; you'll have one authenticator entry per phone.")
+                OutlinedButton({ secret = store.newOtpSecret(); show = true }) { Text("Make a key for this phone") }
+            }
             else {
                 Check(true, "Codes are set up", "")
                 Text("A code unlocks for", style = MaterialTheme.typography.titleSmall)
@@ -195,15 +210,14 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
                     listOf(15, 30, 60, 120).forEachIndexed { i, m -> SegmentedButton(minutes == m, { minutes = m; store.otpMinutes = m }, SegmentedButtonDefaults.itemShape(i, 4)) { Text(if (m < 60) "$m min" else "${m / 60} h") } }
                 }
                 if (show) {
-                    Line("On YOUR phone: open Google Authenticator (or any authenticator app) → add → scan this code. Do it now; anyone who scans it can make codes.")
-                    Box(Modifier.fillMaxWidth(), Alignment.Center) { QrCode(Totp.uri(secret, device.ifBlank { Report.deviceName(store) }), 220.dp) }
+                    Line("On YOUR phone: open Google Authenticator (or any authenticator app) → add → scan this code. If you already scanned it from another phone with the same family phrase, skip this: it's the same key. Anyone who scans it can make codes.")
+                    Box(Modifier.fillMaxWidth(), Alignment.Center) { QrCode(Totp.uri(secret, "family"), 220.dp) }
                     Line("Can't scan? Type this key into the authenticator (time-based):")
                     Text(secret.chunked(4).joinToString(" "), style = MaterialTheme.typography.bodyLarge, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
                     Button({ show = false }) { Text("I've added it. Hide.") }
                 } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ show = true }) { Text("Show QR again") }
-                    TextButton({ secret = store.newOtpSecret(); show = true }) { Text("New key") }
-                    TextButton({ store.clearOtp(); secret = "" }) { Text("Turn off") }
+                    TextButton({ store.clearOtp(); secret = "" }) { Text("Change key / turn off") }
                 }
             }
         }

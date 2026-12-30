@@ -15,6 +15,19 @@ object Totp {
 
     fun newSecret(): String { val b = ByteArray(20); SecureRandom().nextBytes(b); return base32(b) }
 
+    const val MIN_PHRASE = 12
+    /**
+     * The same key on every phone: derived from a phrase the parent types on each one, so a single
+     * authenticator entry works everywhere. Spaces at the ends and letter case don't matter. The
+     * derivation is deliberately slow, which makes guessing the phrase from codes impractical;
+     * a long phrase (several words) still matters.
+     */
+    fun secretFromPhrase(phrase: String): String {
+        val norm = phrase.trim().lowercase().replace(Regex("\\s+"), " ")
+        val spec = javax.crypto.spec.PBEKeySpec(norm.toCharArray(), "family-guard-totp-v1".toByteArray(), 200_000, 160)
+        return base32(javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded)
+    }
+
     fun base32(data: ByteArray): String {
         val sb = StringBuilder(); var buffer = 0; var bits = 0
         for (byte in data) { buffer = (buffer shl 8) or (byte.toInt() and 0xff); bits += 8
