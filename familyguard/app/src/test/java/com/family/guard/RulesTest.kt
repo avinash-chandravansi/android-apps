@@ -82,6 +82,32 @@ class RulesTest {
     @Test fun checkInIsHonestWhenTheServiceIsOff() {
         assertTrue(Report.body("riya", p, false, false, blockingService = false, uninstallLock = true, now = 0, minute = at(16)).contains("now: not blocking"))
     }
+    // RFC 6238 Appendix B test vectors (SHA-1, secret "12345678901234567890"), truncated to 6 digits.
+    private val rfcSecret = "12345678901234567890".toByteArray()
+    @Test fun totpMatchesTheStandard() {
+        assertEquals("287082", Totp.code(rfcSecret, 59 / 30))
+        assertEquals("081804", Totp.code(rfcSecret, 1111111109L / 30))
+        assertEquals("005924", Totp.code(rfcSecret, 1234567890L / 30))
+        assertEquals("279037", Totp.code(rfcSecret, 2000000000L / 30))
+    }
+    @Test fun base32RoundTrip() {
+        assertEquals("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", Totp.base32(rfcSecret))
+        assertArrayEquals(rfcSecret, Totp.unbase32("gezd gnbv gy3t qojq gezd gnbv gy3t qojq"))
+        assertEquals(32, Totp.newSecret().length)
+    }
+    @Test fun codeWorksOnceAndAllowsSmallClockDrift() {
+        val key = Totp.base32(rfcSecret); val now = 1234567890_000L; val c = Totp.counter(now)
+        assertEquals(c, Totp.verify(key, "005924", now, 0))                       // current step
+        assertEquals(c, Totp.verify(key, "005 924", now + 30_000, 0))             // typed 30 s late, with a space
+        assertNull("already used", Totp.verify(key, "005924", now, c))
+        assertNull("too old", Totp.verify(key, "005924", now + 120_000, 0))
+        assertNull("wrong", Totp.verify(key, "123456", now, 0))
+        assertNull("not 6 digits", Totp.verify(key, "5924", now, 0))
+        assertNull("no key set", Totp.verify("", "005924", now, 0))
+    }
+    @Test fun authenticatorLink() {
+        assertEquals("otpauth://totp/Family%20Guard:riya?secret=ABC&issuer=Family%20Guard&algorithm=SHA1&digits=6&period=30", Totp.uri("ABC", "riya"))
+    }
     @Test fun describe() {
         assertEquals("Social apps are blocked until 9:00 PM", Rules.describe(p, 0, at(16)))
         assertEquals("Social apps are allowed. Blocked 3:00 PM – 9:00 PM", Rules.describe(p, 0, at(10)))

@@ -68,7 +68,7 @@ object Rules {
 
     /** One line for people: what is happening and until when. */
     fun describe(p: Policy, now: Long, minute: Int = minuteOfDay(now)): String = when {
-        now < p.pauseUntil -> "Paused with the master password for ${((p.pauseUntil - now) / 60000 + 1)} min"
+        now < p.pauseUntil -> "Paused for ${((p.pauseUntil - now) / 60000 + 1)} min"
         p.mode == Mode.ALLOW -> "Social apps are allowed"
         p.mode == Mode.BLOCK -> "Social apps are blocked"
         inWindow(p.startMin, p.endMin, minute) -> "Social apps are blocked until ${fmt(p.endMin)}"

@@ -35,7 +35,8 @@ class LockActivity : ComponentActivity() {
             val (pkg, guard) = args.value
             BackHandler { goHome() }
             if (guard) GuardGate(store, onUnlocked = { store.parentUntil = System.currentTimeMillis() + 3 * 60_000; finish() }, onLeave = ::goHome)
-            else BlockedScreen(appName(pkg), store.policy(), System.currentTimeMillis(), store, onPause = { store.pauseUntil = System.currentTimeMillis() + 15 * 60_000; finish() }, onLeave = ::goHome)
+            else BlockedScreen(appName(pkg), store.policy(), System.currentTimeMillis(), store, onPause = { store.pauseUntil = System.currentTimeMillis() + 15 * 60_000; finish() }, onLeave = ::goHome,
+                clockOff = !store.clockTrusted && store.localMode != com.family.guard.core.Mode.ALLOW, onCode = { finish() })
         } }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); read(intent) }
@@ -45,8 +46,11 @@ class LockActivity : ComponentActivity() {
 }
 
 @Composable
-fun BlockedScreen(app: String, policy: Policy, now: Long, store: Store?, onPause: () -> Unit, onLeave: () -> Unit, minute: Int = Rules.minuteOfDay(now)) {
+fun BlockedScreen(app: String, policy: Policy, now: Long, store: Store?, onPause: () -> Unit, onLeave: () -> Unit, minute: Int = Rules.minuteOfDay(now),
+                  clockOff: Boolean = false, hasCode: Boolean = store?.otpSecret?.isNotBlank() == true, codeMinutes: Int = store?.otpMinutes ?: 30, onCode: () -> Unit = {}) {
     var askParent by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf("") }
+    var codeError by remember { mutableStateOf<String?>(null) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).systemBarsPadding().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Box(Modifier.size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), Alignment.Center) {
@@ -56,8 +60,24 @@ fun BlockedScreen(app: String, policy: Policy, now: Long, store: Store?, onPause
             Spacer(Modifier.height(8.dp))
             Text(Rules.describe(policy, now, minute) + ".", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Text("Set by your family with Family Guard.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            if (clockOff) Text("Automatic date and time is off on this phone, so the schedule can't be trusted. Turn it back on in Settings.",
+                Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
             Spacer(Modifier.height(28.dp))
             Button(onLeave, Modifier.fillMaxWidth().height(52.dp)) { Text("OK") }
+            if (hasCode) {
+                Spacer(Modifier.height(20.dp))
+                Text("Need it now? Ask for a code.", style = MaterialTheme.typography.titleSmall)
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(code, { v -> code = v.filter { it.isDigit() }.take(6); codeError = null }, Modifier.weight(1f), label = { Text("6-digit code") }, singleLine = true,
+                        isError = codeError != null, supportingText = { Text(codeError ?: "Unlocks for $codeMinutes minutes") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword))
+                    FilledTonalButton({
+                        val wait = store?.otpLockedOutMs() ?: 0
+                        if (wait > 0) codeError = "Too many wrong codes. Wait ${wait / 1000 + 1} seconds."
+                        else if (store?.useOtp(code) == true) onCode() else { codeError = "That code didn't work. Ask for a new one."; code = "" }
+                    }, Modifier.padding(top = 8.dp).height(52.dp), enabled = code.length == 6) { Text("Unlock") }
+                }
+            }
             Spacer(Modifier.height(8.dp))
             if (!askParent) TextButton({ askParent = true }) { Text("Pause for 15 minutes (master password)") }
             else if (store != null) PasswordBox(store, "Pause 15 minutes", Modifier.fillMaxWidth().padding(top = 8.dp), onPause)

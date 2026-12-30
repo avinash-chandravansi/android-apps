@@ -18,12 +18,17 @@ messages or reports which apps were opened. Install it with the phone owner's kn
 - `service/GuardService` (accessibility service) sees the foreground app. A blocked app, or a blocked
   site in a browser's address bar, is replaced by `ui/LockActivity`. While an allowed listed app is
   open it re-checks every 30 s, so it closes when the blocked hours start.
-- `core/Rules` + `core/Store`: the policy. Order: Emergency off (local) → pause (local) → control
+- `core/Rules` + `core/Store`: the policy. Order: Emergency off (local) → pause (master password or a one-time code) → control
   page (if set and read) → the phone's own schedule.
 - `core/Sync`: reads the control page every 15 min (WorkManager) and when a listed app is opened.
   Keeps the last good answer when offline.
 - `core/Report` (optional): check-in. One GitHub issue per phone in a repo you choose, updated with
   device name, last seen, whether the blocking service and uninstall lock are on.
+- One-time codes (`core/Totp`, RFC 6238): the phone makes a secret, the parent scans it into any
+  authenticator app. A 6-digit code typed on the blocked screen pauses blocking for a set time
+  (15 min – 2 h). Works offline; each code works once; 5 wrong codes means a minute's wait.
+- Clock guard: in Schedule mode, if "automatic date and time" is switched off the phone is treated
+  as blocked, so changing the clock doesn't open the apps.
 - Master password: created on the phone, stored only there as a PBKDF2 hash, works offline. Needed
   for settings, pause, Emergency off, and to reach the settings pages that could switch the app off.
 - Uninstall lock: device admin (no admin powers used). Android refuses to uninstall while it is on.

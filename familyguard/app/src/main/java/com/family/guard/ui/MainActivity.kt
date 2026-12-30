@@ -102,6 +102,7 @@ private fun Status(store: Store, openParent: () -> Unit) {
         Panel("This phone") {
             Check(blockingOn(ctx), "Blocking service is on", "Blocking service is OFF: nothing is blocked")
             Check(uninstallLockOn(ctx), "Uninstall lock is on", "Uninstall lock is off")
+            if (!store.clockTrusted) Check(false, "", "Automatic time is off: schedule treated as blocked")
             Line("${policy.apps.size} apps on the block list")
             if (store.controlUrl.isNotBlank()) {
                 Line(when {
@@ -181,7 +182,33 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
             Line("Used when there is no control page, or before it has been read.")
         }
 
-        Panel((if (firstRun) "4. " else "") + "Remote control (optional)") {
+        Panel((if (firstRun) "4. " else "") + "One-time codes") {
+            var secret by remember { mutableStateOf(store.otpSecret) }
+            var minutes by remember { mutableIntStateOf(store.otpMinutes) }
+            var show by remember { mutableStateOf(false) }
+            Line("When someone needs a blocked app, you read them a 6-digit code from your authenticator app. They type it on the blocked screen and it unlocks for a while. No internet needed; each code works once.")
+            if (secret.isBlank()) Button({ secret = store.newOtpSecret(); show = true }) { Text("Set up codes") }
+            else {
+                Check(true, "Codes are set up", "")
+                Text("A code unlocks for", style = MaterialTheme.typography.titleSmall)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(15, 30, 60, 120).forEachIndexed { i, m -> SegmentedButton(minutes == m, { minutes = m; store.otpMinutes = m }, SegmentedButtonDefaults.itemShape(i, 4)) { Text(if (m < 60) "$m min" else "${m / 60} h") } }
+                }
+                if (show) {
+                    Line("On YOUR phone: open Google Authenticator (or any authenticator app) → add → scan this code. Do it now; anyone who scans it can make codes.")
+                    Box(Modifier.fillMaxWidth(), Alignment.Center) { QrCode(Totp.uri(secret, device.ifBlank { Report.deviceName(store) }), 220.dp) }
+                    Line("Can't scan? Type this key into the authenticator (time-based):")
+                    Text(secret.chunked(4).joinToString(" "), style = MaterialTheme.typography.bodyLarge, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                    Button({ show = false }) { Text("I've added it. Hide.") }
+                } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ show = true }) { Text("Show QR again") }
+                    TextButton({ secret = store.newOtpSecret(); show = true }) { Text("New key") }
+                    TextButton({ store.clearOtp(); secret = "" }) { Text("Turn off") }
+                }
+            }
+        }
+
+        Panel((if (firstRun) "5. " else "") + "Remote control (optional)") {
             Line("A page you host (for example on GitHub Pages) decides Block / Allow / Schedule for this phone.")
             OutlinedTextField(device, { device = ControlPage.cleanName(it); store.deviceName = device }, Modifier.fillMaxWidth(), label = { Text("This phone's device name") }, placeholder = { Text("riya") }, singleLine = true)
             OutlinedTextField(url, { url = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Control page address") }, placeholder = { Text("https://you.github.io/family/control.txt") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
@@ -193,7 +220,7 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
             syncMsg?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
 
-        Panel((if (firstRun) "5. " else "") + "Check-in (optional)") {
+        Panel((if (firstRun) "6. " else "") + "Check-in (optional)") {
             Line("Lets your control panel show that this phone is set up and still protected. It sends the device name and the guard's status only, never which apps were opened.")
             OutlinedTextField(repRepo, { repRepo = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Check-in repository") }, placeholder = { Text("you/family-status") }, singleLine = true)
             OutlinedTextField(repToken, { repToken = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Check-in token (Issues only)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
@@ -204,7 +231,7 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
             repMsg?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
 
-        Panel((if (firstRun) "6. " else "") + "Turn on blocking") {
+        Panel((if (firstRun) "7. " else "") + "Turn on blocking") {
             Check(accOn, "Blocking service is on", "Off: nothing is blocked yet")
             if (!accOn) {
                 Line("Open Accessibility → Installed apps → Family Guard → turn on.")
@@ -216,7 +243,7 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
             }
         }
 
-        Panel((if (firstRun) "7. " else "") + "Lock uninstall") {
+        Panel((if (firstRun) "8. " else "") + "Lock uninstall") {
             Check(adminOn, "Uninstall lock is on", "Off: the app can be removed like any other")
             if (!adminOn) Button({ ctx.startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, AdminReceiver.component(ctx))
                 .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Stops Family Guard from being uninstalled without the master password. It uses no other admin powers.")) }) { Text("Turn on") }
@@ -224,7 +251,7 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
             if (!firstRun && !adminOn) Line("You can now uninstall Family Guard from the phone's settings within 5 minutes.")
         }
 
-        Panel((if (firstRun) "8. " else "") + "Keep it running") {
+        Panel((if (firstRun) "9. " else "") + "Keep it running") {
             Check(battOk, "Battery saving won't stop it", "The phone may stop it to save battery")
             if (!battOk) Button({ runCatching { ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))) } }) { Text("Allow") }
         }
@@ -269,4 +296,15 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
     Box(Modifier.size(24.dp).clip(CircleShape).background(if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error), Alignment.Center) {
         Icon(if (ok) Icons.Filled.Check else Icons.Filled.Close, null, Modifier.size(16.dp), tint = if (ok) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onError) }
     Text(if (ok) yes else no, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge)
+}
+
+/** QR code drawn on the phone itself (dark squares on white, with a quiet border so cameras read it in dark mode too). */
+@Composable
+private fun QrCode(text: String, size: androidx.compose.ui.unit.Dp) {
+    val matrix = remember(text) { com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0, mapOf(com.google.zxing.EncodeHintType.MARGIN to 2)) }
+    androidx.compose.foundation.Canvas(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color.White)) {
+        val cell = this.size.width / matrix.width
+        for (y in 0 until matrix.height) for (x in 0 until matrix.width) if (matrix.get(x, y))
+            drawRect(androidx.compose.ui.graphics.Color.Black, androidx.compose.ui.geometry.Offset(x * cell, y * cell), androidx.compose.ui.geometry.Size(cell + 0.5f, cell + 0.5f))
+    }
 }

@@ -12,7 +12,27 @@ import javax.crypto.spec.PBEKeySpec
  * this phone (as a salted hash, never the password itself) and works with no internet.
  */
 class Store(ctx: Context) {
-    private val p: SharedPreferences = ctx.applicationContext.getSharedPreferences("guard", Context.MODE_PRIVATE)
+    private val app: Context = ctx.applicationContext
+    private val p: SharedPreferences = app.getSharedPreferences("guard", Context.MODE_PRIVATE)
+
+    /** The schedule trusts the clock, so it only counts while the phone sets its time automatically. */
+    val clockTrusted get() = runCatching { android.provider.Settings.Global.getInt(app.contentResolver, android.provider.Settings.Global.AUTO_TIME, 1) == 1 }.getOrDefault(true)
+
+    // ---- one-time codes: the parent reads a code from their authenticator app to pause blocking ----
+    val otpSecret get() = p.getString("otp_secret", "") ?: ""
+    fun newOtpSecret(): String = Totp.newSecret().also { p.edit().putString("otp_secret", it).putLong("otp_last", 0).apply() }
+    fun clearOtp() = p.edit().remove("otp_secret").remove("otp_last").apply()
+    var otpMinutes: Int get() = p.getInt("otp_minutes", 30); set(v) = p.edit().putInt("otp_minutes", v).apply()
+    fun otpLockedOutMs(now: Long = System.currentTimeMillis()) = (p.getLong("otp_retry_at", 0) - now).coerceAtLeast(0)
+    /** Right code: pauses blocking for [otpMinutes] and burns the code. Wrong: counted; 5 in a row means a minute's wait. */
+    fun useOtp(typed: String, now: Long = System.currentTimeMillis()): Boolean {
+        if (otpLockedOutMs(now) > 0) return false
+        val step = Totp.verify(otpSecret, typed, now, p.getLong("otp_last", 0))
+        val fails = if (step != null) 0 else p.getInt("otp_fails", 0) + 1
+        p.edit().apply { putInt("otp_fails", fails); putLong("otp_retry_at", if (fails >= 5) now + 60_000 else 0)
+            if (step != null) { putLong("otp_last", step); putLong("pause", now + otpMinutes * 60_000L) } }.apply()
+        return step != null
+    }
 
     // ---- password ----
     val hasPassword get() = p.contains("pw_hash")
@@ -74,7 +94,8 @@ class Store(ctx: Context) {
         val useRemote = controlUrl.isNotBlank() && remoteAt > 0
         val rm = if (useRemote) p.getString("r_mode", null)?.let { runCatching { Mode.valueOf(it) }.getOrNull() } else null
         val hasHours = useRemote && p.contains("r_start")
-        return Policy(rm ?: localMode, if (hasHours) p.getInt("r_start", startMin) else startMin, if (hasHours) p.getInt("r_end", endMin) else endMin, apps, pauseUntil)
+        val mode = (rm ?: localMode).let { if (it == Mode.SCHEDULE && !clockTrusted) Mode.BLOCK else it }   // clock changed by hand: don't trust the schedule
+        return Policy(mode, if (hasHours) p.getInt("r_start", startMin) else startMin, if (hasHours) p.getInt("r_end", endMin) else endMin, apps, pauseUntil)
     }
     val followingPage get() = controlUrl.isNotBlank() && remoteAt > 0 && p.contains("r_mode")
 }
