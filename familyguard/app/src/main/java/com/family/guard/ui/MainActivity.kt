@@ -102,7 +102,8 @@ private fun Status(store: Store, openParent: () -> Unit) {
         }
         Panel("This phone") {
             Check(blockingOn(ctx), "Blocking service is on", "Blocking service is OFF: nothing is blocked")
-            Check(uninstallLockOn(ctx), "Uninstall lock is on", "Uninstall lock is off")
+            Check(uninstallLockOn(ctx), "Uninstall lock is on", "Uninstall lock is OFF: anyone can remove this app")
+            Check(remember(tick) { Owner.isOwner(ctx) }, "Tamper-proof: Android blocks uninstall", "Not tamper-proof: can still be removed through Settings")
             if (!store.clockTrusted) Check(false, "", "Automatic time is off: schedule treated as blocked")
             Line("${policy.apps.size} apps on the block list")
             if (store.controlUrl.isNotBlank()) {
@@ -273,6 +274,7 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
         }
 
         val owner = remember(tick) { Owner.isOwner(ctx) }
+        LaunchedEffect(owner) { if (owner) Owner.protect(ctx, store.blockReset) }   // the adb command may run after the service started
         Panel((if (firstRun) "6b. " else "") + "Tamper-proof lock" + if (owner) " ✓" else "") {
             if (owner) {
                 Check(true, "Device Owner: this app cannot be uninstalled", "")
@@ -356,7 +358,7 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
                 dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } })
         }
 
-        Button(onDone, Modifier.fillMaxWidth().height(52.dp), enabled = hasPw && (!firstRun || accOn)) { Text(if (firstRun) (if (!hasPw) "Create a password first" else if (!accOn) "Turn on blocking to finish" else "Finish") else "Done") }
+        Button(onDone, Modifier.fillMaxWidth().height(52.dp), enabled = hasPw && (!firstRun || (accOn && adminOn))) { Text(if (firstRun) (if (!hasPw) "Create a password first" else if (!accOn) "Turn on blocking to finish" else if (!adminOn) "Turn on the uninstall lock to finish" else "Finish") else "Done") }
         Spacer(Modifier.height(24.dp))
     }
 
