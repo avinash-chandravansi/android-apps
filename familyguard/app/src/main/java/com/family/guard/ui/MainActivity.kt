@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.family.guard.core.*
+import com.family.guard.core.Owner
 import com.family.guard.service.AdminReceiver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -271,6 +272,30 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
             if (!battOk) Button({ runCatching { ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))) } }) { Text("Allow") }
         }
 
+        val owner = remember(tick) { Owner.isOwner(ctx) }
+        Panel((if (firstRun) "6b. " else "") + "Tamper-proof lock" + if (owner) " ✓" else "") {
+            if (owner) {
+                Check(true, "Device Owner: this app cannot be uninstalled", "")
+                Line("Safe mode is blocked too. Only “Remove Family Guard” below (master password) can take it off.")
+                var reset by remember { mutableStateOf(store.blockReset) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text("Also block factory reset", style = MaterialTheme.typography.bodyLarge); Line("Strongest. Leave off if you are unsure.") }
+                    Switch(reset, { reset = it; store.blockReset = it; Owner.protect(ctx, it) })
+                }
+            } else {
+                Line("The in-app lock can be bypassed in Settings or safe mode. The only true block is Android's Device Owner, set once from a computer on a freshly reset phone. The app stays fully visible.")
+                Text("Steps:", style = MaterialTheme.typography.titleSmall)
+                Line("1. Factory reset the phone. During setup, DO NOT add a Google account yet.")
+                Line("2. Enable Developer options → USB debugging. Install this APK.")
+                Line("3. On a computer with ADB, connect the phone and run:")
+                Text("adb shell dpm set-device-owner com.family.guard/.service.AdminReceiver",
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(10.dp),
+                    style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                TextButton({ val cm = ctx.getSystemService(android.content.ClipboardManager::class.java); cm.setPrimaryClip(android.content.ClipData.newPlainText("cmd", "adb shell dpm set-device-owner com.family.guard/.service.AdminReceiver")) }) { Text("Copy command") }
+                Line("4. Reopen Family Guard — this will show a green tick. Now add your Google account.")
+            }
+        }
+
         if (!firstRun) Panel("Protect the guard") {
             var lock by remember { mutableStateOf(store.lockSettings) }
             var showDiag by remember { mutableStateOf(false) }
@@ -323,7 +348,8 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
                     confirm = false
                     store.masterOff = true                                           // stop blocking immediately
                     store.parentUntil = System.currentTimeMillis() + 10 * 60_000     // let the uninstall screens through
-                    ctx.getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(AdminReceiver.component(ctx))
+                    Owner.release(ctx)                                               // drop Device Owner + unblock uninstall/safe-boot
+                    runCatching { ctx.getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(AdminReceiver.component(ctx)) }
                     scope.launch { delay(900)                                        // give Android a moment to release the admin lock
                         runCatching { ctx.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
                 }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },

@@ -47,7 +47,7 @@ class GuardService : AccessibilityService() {
     /** Button / switch ids used on those pages: also language-independent. */
     private val dangerIds = listOf("uninstall", "force_stop", "forcestop", "deactivate", "remove_admin", "admin", "clear_data", "main_switch", "switch_bar", "switch_widget", "disable")
 
-    override fun onServiceConnected() { store = Store(this); Sync.schedule(this) }
+    override fun onServiceConnected() { store = Store(this); Sync.schedule(this); com.family.guard.core.Owner.protect(this, store.blockReset) }
     override fun onInterrupt() {}
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
 

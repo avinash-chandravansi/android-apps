@@ -71,6 +71,8 @@ class Store(ctx: Context) {
     /** After the password is entered, the app's own settings pages stay reachable until this time. */
     var parentUntil: Long get() = p.getLong("parent", 0); set(v) = p.edit().putLong("parent", v).apply()
 
+    /** With Device Owner: also block factory reset from Settings (heavy). Safe-boot block is always on. */
+    var blockReset: Boolean get() = p.getBoolean("block_reset", false); set(v) = p.edit().putBoolean("block_reset", v).apply()
     /** Strong lock: any Settings screen needs the master password or a code first. Brand- and language-proof. */
     var lockSettings: Boolean get() = p.getBoolean("lock_settings", false); set(v) = p.edit().putBoolean("lock_settings", v).apply()
     /** When the blocking service last saw anything: proves it is alive. */
