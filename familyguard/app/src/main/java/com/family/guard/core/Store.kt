@@ -71,6 +71,15 @@ class Store(ctx: Context) {
     /** After the password is entered, the app's own settings pages stay reachable until this time. */
     var parentUntil: Long get() = p.getLong("parent", 0); set(v) = p.edit().putLong("parent", v).apply()
 
+    /** Strong lock: any Settings screen needs the master password or a code first. Brand- and language-proof. */
+    var lockSettings: Boolean get() = p.getBoolean("lock_settings", false); set(v) = p.edit().putBoolean("lock_settings", v).apply()
+    /** When the blocking service last saw anything: proves it is alive. */
+    var serviceSeenAt: Long get() = p.getLong("svc_at", 0); set(v) { if (v - p.getLong("svc_at", 0) > 15_000) p.edit().putLong("svc_at", v).apply() }
+    /** Last few settings screens the guard looked at, newest first. Screen names and match reasons only: no personal content. */
+    fun diag(line: String) { val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        p.edit().putString("diag", (listOf("$t $line") + diagLines()).take(25).joinToString("\n")).apply() }
+    fun diagLines(): List<String> = (p.getString("diag", "") ?: "").split("\n").filter { it.isNotBlank() }
+
     // ---- check-in (optional): where this phone reports that it is still protected ----
     var reportRepo: String get() = p.getString("rep_repo", "") ?: ""; set(v) = p.edit().putString("rep_repo", v.trim().removePrefix("https://github.com/").trim('/')).putInt("rep_issue", 0).apply()
     var reportToken: String get() = p.getString("rep_token", "") ?: ""; set(v) = p.edit().putString("rep_token", v.trim()).apply()

@@ -54,11 +54,11 @@ private fun App(store: Store) {
     var screen by remember { mutableStateOf(Screen.STATUS) }
     when {
         setup -> Settings(store, firstRun = true, onDone = { store.setupDone = true; Sync.schedule(store.ctx()); setup = false })
-        screen == Screen.PARENT -> { BackHandler { screen = Screen.STATUS }; Settings(store, firstRun = false, onDone = { screen = Screen.STATUS }) }
+        screen == Screen.PARENT -> { BackHandler { store.parentUntil = 0; screen = Screen.STATUS }; Settings(store, firstRun = false, onDone = { store.parentUntil = 0; screen = Screen.STATUS }) }
         screen == Screen.UNLOCK -> { BackHandler { screen = Screen.STATUS }
             Column(Modifier.fillMaxSize().systemBarsPadding().padding(28.dp), verticalArrangement = Arrangement.Center) {
                 Text("Parent settings", style = MaterialTheme.typography.headlineSmall); Spacer(Modifier.height(16.dp))
-                PasswordBox(store, "Open", Modifier.fillMaxWidth()) { store.parentUntil = System.currentTimeMillis() + 5 * 60_000; screen = Screen.PARENT }
+                PasswordBox(store, "Open", Modifier.fillMaxWidth()) { store.parentUntil = System.currentTimeMillis() + 90_000; screen = Screen.PARENT }
                 TextButton({ screen = Screen.STATUS }) { Text("Cancel") }
             } }
         else -> Status(store) { screen = Screen.UNLOCK }
@@ -129,7 +129,8 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     val tick = rememberTick()
     // Keep the guard's own settings pages open to the parent while this screen is in use.
-    LaunchedEffect(tick) { if (!firstRun) store.parentUntil = System.currentTimeMillis() + 5 * 60_000 }
+    // The guard steps aside only while this screen is open, and for 90 seconds after you leave it for a system page.
+    LaunchedEffect(tick) { if (!firstRun) store.parentUntil = System.currentTimeMillis() + 90_000 }
 
     var hasPw by remember { mutableStateOf(store.hasPassword) }
     var pw1 by remember { mutableStateOf("") }; var pw2 by remember { mutableStateOf("") }
@@ -268,6 +269,29 @@ private fun Settings(store: Store, firstRun: Boolean, onDone: () -> Unit) {
         Panel((if (firstRun) "9. " else "") + "Keep it running") {
             Check(battOk, "Battery saving won't stop it", "The phone may stop it to save battery")
             if (!battOk) Button({ runCatching { ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))) } }) { Text("Allow") }
+        }
+
+        if (!firstRun) Panel("Protect the guard") {
+            var lock by remember { mutableStateOf(store.lockSettings) }
+            var showDiag by remember { mutableStateOf(false) }
+            Line("Family Guard asks for the master password on the settings pages that could switch it off or uninstall it. This steps aside while you are in Parent settings, and for 90 seconds after.")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Lock the whole Settings app", style = MaterialTheme.typography.bodyLarge)
+                    Line("Strongest: every Settings screen needs the master password first. Use this if the normal guard doesn't trigger on this phone. Wi-Fi, Bluetooth and brightness still work from the pull-down panel.")
+                }
+                Switch(lock, { lock = it; store.lockSettings = it })
+            }
+            val seenAt = remember(tick) { store.serviceSeenAt }
+            Line("Blocking service last active: " + if (seenAt == 0L) "never (it is not running)" else ago(System.currentTimeMillis() - seenAt))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ showDiag = !showDiag }) { Text(if (showDiag) "Hide guard log" else "Show guard log") }
+                if (showDiag) TextButton({ ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,
+                    "Family Guard guard log (${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE})\n" + store.diagLines().joinToString("\n")), "Share guard log")) }) { Text("Share") }
+            }
+            if (showDiag) { val lines = remember(tick) { store.diagLines() }
+                if (lines.isEmpty()) Line("Nothing yet. Leave this screen, wait 2 minutes, open the phone's Settings → Device admin apps → Family Guard, then come back.")
+                else Text(lines.joinToString("\n"), style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) }
         }
 
         if (!firstRun) Panel("Emergency off") {

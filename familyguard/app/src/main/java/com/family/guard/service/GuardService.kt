@@ -29,12 +29,23 @@ class GuardService : AccessibilityService() {
         "com.sec.android.app.sbrowser" to "com.sec.android.app.sbrowser:id/location_bar_edit_text", "com.opera.browser" to "com.opera.browser:id/url_field",
         "com.duckduckgo.mobile.android" to "com.duckduckgo.mobile.android:id/omnibarTextInput", "com.vivaldi.browser" to "com.vivaldi.browser:id/url_bar",
     )
+    /** Apps whose screens can switch the guard off: system settings, installers, and phone makers' own security apps. */
     private val settingsApps = setOf("com.android.settings", "com.google.android.packageinstaller", "com.android.packageinstaller",
-        "com.google.android.permissioncontroller", "com.android.permissioncontroller", "com.miui.securitycenter", "com.samsung.android.packageinstaller",
-        "com.motorola.securityhub", "com.coloros.safecenter", "com.oplus.safecenter")
-    /** Words that, next to this app's name, mean "a page that can switch the guard off". */
-    private val dangerWords = listOf("uninstall", "force stop", "deactivate", "device admin", "remove", "turn off", "stop", "disable", "clear data", "clear storage",
-        "अनइंस्टॉल", "बंद करें", "हटाएं")
+        "com.google.android.permissioncontroller", "com.android.permissioncontroller", "com.samsung.android.packageinstaller",
+        "com.miui.securitycenter", "com.motorola.securityhub", "com.coloros.safecenter", "com.oplus.safecenter", "com.oplus.securitypermission",
+        // Vivo / iQOO (Funtouch OS, OriginOS)
+        "com.vivo.permissionmanager", "com.iqoo.secure", "com.vivo.settings", "com.vivo.safecenter", "com.vivo.abe", "com.vivo.appfilter", "com.bbk.account")
+    private val settingsHints = listOf("settings", "packageinstaller", "permissioncontroller", "permissionmanager", "securitycenter", "safecenter", "iqoo.secure")
+    private fun settingsLike(pkg: String) = pkg in settingsApps || settingsHints.any { it in pkg }
+    private fun launcherLike(pkg: String) = "launcher" in pkg || pkg == "com.bbk.launcher2"
+
+    /** Words that, next to this app's name, mean "a page that can switch the guard off". English plus Hindi. */
+    private val dangerWords = listOf("uninstall", "force stop", "deactivate", "device admin", "remove", "turn off", "stop", "disable", "clear data", "clear storage", "delete",
+        "अनइंस्टॉल", "बंद करें", "हटाएं", "हटाएँ", "निष्क्रिय", "रोकें", "फ़ोर्स स्टॉप", "डिवाइस एडमिन", "डिवाइस व्यवस्थापक", "मिटाएं")
+    /** Screen names (Android's own) for those pages: these work in every language. */
+    private val dangerClasses = listOf("deviceadmin", "uninstall", "installedappdetails", "appinfo", "toggleaccessibility", "accessibilitydetails", "appdetails", "manageapplications.appinfo")
+    /** Button / switch ids used on those pages: also language-independent. */
+    private val dangerIds = listOf("uninstall", "force_stop", "forcestop", "deactivate", "remove_admin", "admin", "clear_data", "main_switch", "switch_bar", "switch_widget", "disable")
 
     override fun onServiceConnected() { store = Store(this); Sync.schedule(this) }
     override fun onInterrupt() {}
@@ -46,7 +57,9 @@ class GuardService : AccessibilityService() {
         val now = System.currentTimeMillis()
         val windowChanged = e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         // Content events are very frequent: look at them only for browsers and settings, a few times a second at most.
-        if (!windowChanged) { if (pkg !in browsers && pkg !in settingsApps) return; if (now - lastContentCheck < 350) return; lastContentCheck = now }
+        val isSettings = settingsLike(pkg); val isLauncher = launcherLike(pkg)
+        if (!windowChanged) { if (pkg !in browsers && !isSettings && !isLauncher) return; if (now - lastContentCheck < 350) return; lastContentCheck = now }
+        store.serviceSeenAt = now
 
         val policy = store.policy()
         if (pkg in policy.apps) {
@@ -64,9 +77,18 @@ class GuardService : AccessibilityService() {
             return
         }
 
-        if (pkg in settingsApps && store.setupDone && now > store.parentUntil && looksLikeOurOffSwitch()) {
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            startActivity(Intent(this, LockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("guard", true))
+        if ((isSettings || isLauncher) && store.setupDone) {
+            val unlocked = now <= store.parentUntil
+            val cls = e.className?.toString().orEmpty()
+            val why = when {
+                isSettings && store.lockSettings -> "whole Settings app is locked"
+                else -> offSwitchReason(cls, smallWindowOnly = isLauncher)
+            }
+            if (isSettings && windowChanged) store.diag("${if (why != null) (if (unlocked) "SEEN(unlocked)" else "LOCKED") else "passed"} | $pkg | ${cls.substringAfterLast('.')} | ${why ?: lastScan}")
+            if (why != null && !unlocked) {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                startActivity(Intent(this, LockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("guard", true))
+            }
         }
     }
 
@@ -84,21 +106,32 @@ class GuardService : AccessibilityService() {
     } }
     private fun watch() { handler.removeCallbacks(tick); handler.postDelayed(tick, 30_000) }
 
-    /** True when the screen shows this app's name together with an off / uninstall control. */
-    private fun looksLikeOurOffSwitch(): Boolean {
-        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return false
+    private var lastScan = ""
+
+    /**
+     * Why this screen can switch the guard off, or null. It must show this app's name, plus one of:
+     * a known screen class, a known button/switch id, or an off/uninstall word. Launchers only count
+     * when the window is a small dialog (e.g. "Uninstall Family Guard?"), not the whole home screen.
+     */
+    private fun offSwitchReason(className: String, smallWindowOnly: Boolean): String? {
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return null
         val name = getString(R.string.app_name).lowercase()
-        var sawName = false; var sawDanger = false; var seen = 0
+        var sawName = false; var word: String? = null; var id: String? = null; var seen = 0
         fun walk(n: AccessibilityNodeInfo?) {
-            if (n == null || seen++ > 400 || (sawName && sawDanger)) return
+            if (n == null || seen++ > 500) return
             val t = (n.text ?: n.contentDescription)?.toString()?.lowercase()
             if (!t.isNullOrEmpty()) {
                 if (name in t) sawName = true
-                if (dangerWords.any { it in t } || "use $name" in t || "$name shortcut" in t) sawDanger = true   // "Use Family Guard" is the on/off switch
+                if (word == null) word = dangerWords.firstOrNull { it in t } ?: (if ("use $name" in t || "$name shortcut" in t) "use $name" else null)
             }
+            if (id == null) n.viewIdResourceName?.substringAfter('/')?.lowercase()?.let { rid -> id = dangerIds.firstOrNull { it in rid } }
             for (i in 0 until n.childCount) walk(n.getChild(i))
         }
         walk(root)
-        return sawName && sawDanger
+        val cls = dangerClasses.firstOrNull { it in className.lowercase() }
+        lastScan = "name=${if (sawName) "yes" else "no"} word=${word ?: "-"} id=${id ?: "-"} class=${cls ?: "-"} nodes=$seen"
+        if (!sawName) return null
+        if (smallWindowOnly && seen > 45) return null
+        return when { cls != null -> "screen $cls"; word != null -> "word “$word”"; id != null -> "control $id"; else -> null }
     }
 }
