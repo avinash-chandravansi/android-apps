@@ -42,3 +42,29 @@ slide, and the next slide arrives as it closes the loop. It's an animated vector
 the launcher animates it with no app wake-ups. RemoteViews can't size or swap that drawable at
 runtime, so `tools/gen_rings.py` generates one per card aspect (1.7–3.2) and loop time (3–12 s);
 the widget picks the closest to its real size. Android 11 and older show a solid outline instead.
+
+## Watch (Wear OS)
+
+Two extra modules in this project:
+
+- **`wear/`** (package `com.pulse.card`, same id and signing key as the phone app, which is what lets them talk over the Wearable Data Layer).
+  The phone sends the widget's slides, Tommy's open actions and today's numbers (`wear/WatchSync.kt`). The watch app shows them as pages
+  (slides, Tommy actions with OTP codes, a "Today" ring), has a tile, buzzes for new urgent items, and sends ✓ Seen / ✓ Done back
+  (`wear/WatchListener.kt`).
+- **`face/`** (package `com.pulse.card.face`): the watch face, in Watch Face Format v4 (resource only, no code). This watch (One UI 8 Watch) only lists
+  Samsung faces and Watch Face Format faces, so a Jetpack `WatchFaceService` face does not work here. `face/tools/gen_face.py` generates
+  `res/raw/watchface.xml`; run it after editing.
+
+How the face works: three card slots are fed by `CardProvider0..2` in `wear/`. Each is a RANGED_VALUE complication whose *title* is the app name and
+*text* a generic label ("New message"), so the face never shows names or message text. The accent colour (0xRRGGBB) is the value and a small code
+(urgent, urgent mode, number of cards) is packed into the minimum; the face turns those into the app colour, the border timer, the breathing urgent
+fill and the 8 s rotation using clock expressions. Tapping opens `DetailActivity` with the full content (not over the lock screen).
+
+Urgent items (Gemini rating) pin to the face and breathe, wake the screen and buzz (`wear/Alerts.kt`), repeat every 5 min up to 3 times, and can be
+snoozed for 30 min from the detail view.
+
+Debug builds of `wear/` accept `adb shell am broadcast -n com.pulse.card/com.pulse.card.wear.DebugReceiver -a com.pulse.card.wear.DEBUG_URGENT`
+(also `DEBUG_NORMAL`, `DEBUG_RESET`) to fake slides.
+
+Build: `./gradlew :app:assembleDebug :wear:assembleDebug :face:assembleDebug` (JDK 17, Android SDK 35).
+Install the watch app first, then the face, then pick **Tommy** under "Add watch face" on the watch.

@@ -45,6 +45,13 @@ fun SettingsScreen(vm: MainViewModel) {
                 listOf(Priority.URGENT, Priority.IMPORTANT, Priority.LOW).forEach { p -> FilterChip(s.threshold == p, { vm.update { it.copy(threshold = p) } }, { Text(p.label) }, leadingIcon = { Dot(p.tint) }) }
             }
             Hint("Below this, alerts are removed from the shade and kept in the inbox.")
+            Divider(Modifier.padding(vertical = 8.dp))
+            ToggleRow("Tommy decides what buzzes", "Your phone stays quiet; Tommy sounds or vibrates only for what passes, once per chat burst. Calls ring as usual.", s.takeOverAlerts) { v ->
+                vm.update { it.copy(takeOverAlerts = v) }; com.pulse.card.feed.Listener.instance?.applyAlertTakeover(v)
+            }
+            ToggleRow("Hold routine updates", "Email, orders, bank and business SMS wait and arrive together every 30 minutes, silently. Chats, calls, codes and anything urgent come right away.", s.holdUpdates) { v ->
+                vm.update { it.copy(holdUpdates = v) }
+            }
         } }
 
         item { Section("Engine") {

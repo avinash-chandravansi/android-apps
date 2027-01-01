@@ -1,6 +1,11 @@
 package com.pulse.card.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -71,9 +76,14 @@ fun PulseCard(slides: List<Slide>, look: Look, intervalSec: Int, transition: com
 private fun SlideView(s: Slide, i: Int, n: Int, sc: Scheme) {
     val ctx = LocalContext.current
     val shape = RoundedCornerShape(24.dp)
-    val hero = remember(s, sc) { Art.hero(ctx, s, sc, 192).asImageBitmap() }
     val fg = Color(sc.fg); val fgVar = Color(sc.fgVar); val accent = Color(sc.accent)
-    Box(Modifier.fillMaxSize().clip(shape).background(Color(sc.fill))
+    val hero = remember(s, sc) { Art.hero(ctx, s, sc, 192).asImageBitmap() }
+    val pulse = if (s.urgent) {
+        val a by rememberInfiniteTransition(label = "urgent").animateFloat(0.06f, 0.34f,
+            infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "a")
+        a
+    } else 0f
+    Box(Modifier.fillMaxSize().clip(shape).background(Color(sc.fill)).background(accent.copy(alpha = pulse))
         .then(if (sc.showGlow) Modifier.background(Brush.linearGradient(listOf(Color(sc.glow).copy(alpha = 0f), Color(sc.glow).copy(alpha = 0.08f), Color(sc.glow).copy(alpha = 0.55f)))) else Modifier)) {
         Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

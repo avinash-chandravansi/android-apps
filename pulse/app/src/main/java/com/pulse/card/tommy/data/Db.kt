@@ -27,6 +27,7 @@ interface AlertDao {
     fun observe(archived: Boolean): Flow<List<AlertEntity>>
     @Query("SELECT * FROM alerts ORDER BY time DESC LIMIT :n") fun latest(n: Int): Flow<List<AlertEntity>>
     @Query("SELECT * FROM alerts WHERE time >= :since ORDER BY time DESC") suspend fun since(since: Long): List<AlertEntity>
+    @Query("SELECT DISTINCT pkg FROM alerts WHERE time >= :since") suspend fun packagesSince(since: Long): List<String>
 
     @Query("SELECT COUNT(*) FROM alerts WHERE time >= :since") fun total(since: Long): Flow<Int>
     @Query("SELECT COUNT(*) FROM alerts WHERE time >= :since AND passed = :passed") fun count(since: Long, passed: Boolean): Flow<Int>
@@ -57,6 +58,7 @@ interface AlertDao {
     @Query("DELETE FROM alerts WHERE id = :id") suspend fun delete(id: Long)
     @Query("DELETE FROM alerts") suspend fun clear()
     @Query("DELETE FROM alerts WHERE time < :before") suspend fun prune(before: Long)
+    @Query("DELETE FROM alerts WHERE pkg = :pkg") suspend fun deleteByPkg(pkg: String)
 }
 
 @Dao
@@ -64,9 +66,11 @@ interface ActionDao {
     @Insert suspend fun insert(a: ActionEntity)
     @Query("SELECT * FROM actions WHERE done = :done ORDER BY time DESC LIMIT 200") fun observe(done: Boolean): Flow<List<ActionEntity>>
     @Query("SELECT COUNT(*) FROM actions WHERE done = 0") fun pending(): Flow<Int>
+    @Query("SELECT * FROM actions WHERE done = 0 ORDER BY time DESC LIMIT 12") suspend fun pendingNow(): List<ActionEntity>
     @Query("UPDATE actions SET done = :v WHERE id = :id") suspend fun setDone(id: Long, v: Boolean)
     @Query("DELETE FROM actions WHERE id = :id") suspend fun delete(id: Long)
     @Query("DELETE FROM actions WHERE done = 1") suspend fun clearDone()
+    @Query("DELETE FROM actions WHERE appName = :app") suspend fun deleteByApp(app: String)
     @Query("SELECT COUNT(*) FROM actions WHERE type = :t AND payload = :payload AND time > :since") suspend fun dup(t: ActionType, payload: String, since: Long): Int
 }
 

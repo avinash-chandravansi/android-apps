@@ -7,3 +7,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Pulse"
 include(":app")
+include(":wear")
+include(":face")

@@ -21,6 +21,8 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    // ReplayTest: ./gradlew :app:testDebugUnitTest -Preplay.csv=/path/to/tommy-alerts.csv
+    testOptions { unitTests.all { t -> (project.findProperty("replay.csv") as String?)?.let { t.systemProperty("replay.csv", it) } } }
 }
 
 dependencies {
@@ -43,4 +45,7 @@ dependencies {
     implementation("androidx.room:room-ktx:2.7.2")
     ksp("androidx.room:room-compiler:2.7.2")
     implementation("com.google.mlkit:genai-prompt:1.0.0-beta1")
+    // Talks to the Tommy watch app
+    implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    testImplementation("junit:junit:4.13.2")
 }

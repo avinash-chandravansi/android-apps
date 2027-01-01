@@ -33,6 +33,7 @@ data class Slide(
     val fallback: Intent? = null,
     val colorPkg: String? = pkg,  // whose icon colour paints this slide (null = wallpaper)
     val ai: Boolean = false,      // text rewritten by AI (on-device or Gemini API)
+    val urgent: Boolean = false,  // Gemini rated it urgent: the card pulses
 ) {
     /** Big image is a person / album art, so the small app icon in the header adds context. */
     val heroIsPerson get() = avatar != null || kind == "message" || kind == "call"
@@ -40,12 +41,18 @@ data class Slide(
 
 object Slides {
     private const val MAX = 10
+    /** Tommy's rules, applied to everything the card and the watch show (also older "Earlier" items, and right after a rule change). */
+    private val tommyRules = com.pulse.card.tommy.classify.RulesClassifier()
+    private fun tommyAllows(i: FeedItem) = tommyRules.classify(com.pulse.card.tommy.classify.Incoming(
+        i.pkg, i.app, i.title, i.text, null, -1, i.kind == Kind.MESSAGE)).priority.rank >= com.pulse.card.tommy.data.Priority.IMPORTANT.rank
 
     fun build(ctx: Context, s: Settings, feed: List<FeedItem> = Feed.items.value, now: Long = System.currentTimeMillis()): List<Slide> {
         val items = candidates(s, feed, now)
 
         // Order: newest important thing, then what's playing, then the rest.
-        val main = items.filter { it.kind != Kind.MEDIA }.take(if (s.show == com.pulse.card.data.Show.ALL) MAX - 2 else MAX - 4).map { item(ctx, it, s) }
+        val main = items.filter { it.kind != Kind.MEDIA }.map { item(ctx, it, s) }
+            .distinctBy { it.title to it.text }   // same text twice (re-posted or mirrored notifications) shows once
+            .take(if (s.show == com.pulse.card.data.Show.ALL) MAX - 2 else MAX - 4)
         val music = items.firstOrNull { it.kind == Kind.MEDIA }?.let { media(ctx, it) }
         val out = (main.take(1) + listOfNotNull(music) + main.drop(1)).toMutableList()
 
@@ -56,14 +63,25 @@ object Slides {
     }
 
     /** Feed items that may become slides, best first. */
-    fun candidates(s: Settings, feed: List<FeedItem> = Feed.items.value, now: Long = System.currentTimeMillis()) =
-        feed.filter { it.pkg !in s.excluded }
+    fun candidates(s: Settings, feed: List<FeedItem> = Feed.items.value, now: Long = System.currentTimeMillis()): List<FeedItem> {
+        fun priority(it: FeedItem) = Ai.cached(it, s)?.priority ?: Ai.NORMAL
+        return feed.filter { it.pkg !in s.excluded }
             .filter { !(it.muted && s.show == com.pulse.card.data.Show.IMPORTANT) }   // Tommy muted it
+            .filter { !Sensitive.looksLikeCode(it) }                                    // verification codes never go on the widget or the watch
+            .filter { s.show == com.pulse.card.data.Show.ALL || it.kind == Kind.MEDIA || tommyAllows(it) }   // promos, gate logs, chatter: never on the card
+            .filter { !(s.dropLow && s.engine == com.pulse.card.data.AiEngine.CLOUD && priority(it) == Ai.LOW) }   // Gemini says it can wait
+            // No repeats: one slide per chat / sender (the latest), and one per identical text (mirrored or re-posted).
+            .sortedByDescending { it.time }
+            .distinctBy { if (it.kind == Kind.MEDIA) it.key else "${it.pkg}|${it.title.trim().lowercase()}" }
+            .distinctBy { if (it.kind == Kind.MEDIA || it.text.isBlank()) it.key else it.text.trim().lowercase() }
             .filter { when (it.kind) {
-            Kind.MESSAGE, Kind.CALL -> s.messages
-            Kind.MEDIA -> s.media && it.active
-            Kind.EMAIL, Kind.ALERT -> s.alerts && it.active && (s.show == com.pulse.card.data.Show.ALL || it.important)
-        } }.sortedWith(compareByDescending<FeedItem> { it.active }.thenByDescending { it.kind.score + recency(it, now) }.thenByDescending { it.time })
+                Kind.MESSAGE, Kind.CALL -> s.messages
+                Kind.MEDIA -> s.media && it.active
+                Kind.EMAIL, Kind.ALERT -> s.alerts && it.active && (s.show == com.pulse.card.data.Show.ALL || it.important)
+            } }
+            .sortedWith(compareByDescending<FeedItem> { it.active }.thenByDescending { priority(it) == Ai.URGENT }
+                .thenByDescending { it.kind.score + recency(it, now) }.thenByDescending { it.time })
+    }
 
     private fun recency(i: FeedItem, now: Long) = (30 - ((now - i.time) / 600_000L).toInt()).coerceIn(0, 30)   // up to +30 for the last 5h
     private fun hm(t: Long) = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(t))
@@ -82,7 +100,7 @@ object Slides {
             i.kind == Kind.EMAIL -> "Open"
             else -> null
         },
-        avatar = i.avatar, intent = i.intent, fallback = launch(ctx, i.pkg), ai = ai != null,
+        avatar = i.avatar, intent = i.intent, fallback = launch(ctx, i.pkg), ai = ai != null, urgent = ai?.priority == Ai.URGENT,
     ) }
 
     private fun media(ctx: Context, i: FeedItem) = Slide(i.key, "media", i.app, i.pkg, R.drawable.ic_music, "", i.title, i.text.ifBlank { "Now playing" },

@@ -223,7 +223,7 @@ private fun AiGroup(s: Settings, vm: Vm) {
     var custom by remember(s.aiModel) { mutableStateOf(if (AI_MODELS.none { it.first == s.aiModel }) s.aiModel else "") }
 
     Group("AI summaries") {
-        Text("Turns each notification into one clear line and a next step. Runs only while your screen is off, so it never slows you down or drains battery while you use the phone.",
+        Text("Turns each notification into one clear line and a next step. On-device runs only while your screen is off. Gemini API groups new notifications into one request every few minutes, hides low-priority ones and makes urgent ones pulse.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 12.dp))
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             AiEngine.entries.forEachIndexed { i, e -> SegmentedButton(s.engine == e, { vm.update { it.copy(engine = e) } }, SegmentedButtonDefaults.itemShape(i, AiEngine.entries.size)) { Text(e.label) } }
@@ -272,6 +272,29 @@ private fun AiGroup(s: Settings, vm: Vm) {
             }
             OutlinedTextField(custom, { custom = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Or another model name") }, placeholder = { Text("gemini-…") },
                 trailingIcon = { if (custom.isNotBlank()) TextButton({ vm.update { it.copy(aiModel = custom) } }) { Text("Use") } })
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Hide low-priority", style = MaterialTheme.typography.bodyLarge)
+                    Text("Promos, likes, reactions and other noise Gemini rates low stay off the card (they remain in Tommy's inbox)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(s.dropLow, { v -> vm.update { it.copy(dropLow = v) } })
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Lock-screen alert", style = MaterialTheme.typography.bodyLarge)
+                    Text("Urgent items light up a locked phone with only the app and a label. Skipped in a pocket or hand: it only shows when the phone is lying still.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(s.lockAlert, { v -> vm.update { it.copy(lockAlert = v) } })
+            }
+            val fsAllowed = if (android.os.Build.VERSION.SDK_INT >= 34) ctx.getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent() else true
+            if (s.lockAlert && !fsAllowed) {
+                OutlinedButton({ ctx.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }, Modifier.padding(top = 6.dp)) { Text("Allow full-screen alerts") }
+            }
+            Text("Check with Gemini every", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                AI_INTERVALS.forEachIndexed { i, m -> SegmentedButton(s.aiIntervalMin == m, { vm.update { it.copy(aiIntervalMin = m) } }, SegmentedButtonDefaults.itemShape(i, AI_INTERVALS.size)) { Text("${m}m") } }
+            }
+            Text("One request per interval keeps you inside the free tier. Urgent items pulse softly in the app's colour.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             Surface(Modifier.padding(top = 12.dp), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Row(Modifier.padding(12.dp)) {
                     Icon(Icons.Filled.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

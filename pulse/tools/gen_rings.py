@@ -37,6 +37,24 @@ for a in ASPECTS:
            f'    <path android:name="ring" android:pathData="{d}" android:strokeColor="#FFFFFFFF" android:strokeWidth="{STROKE}" '
            f'android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"%s />\n</vector>')
     open(f"{RES}/drawable/ring_track_a{tag(a)}.xml", "w").write(vec % "" + "\n")
+    # Urgent pulse: filled rounded rectangle whose alpha breathes forever (tinted with the app colour at runtime).
+    fw = w; r = RADIUS; f = lambda v: f"{v:.2f}"
+    fill = (f"M{f(r)},0 L{f(fw-r)},0 A{f(r)},{f(r)} 0 0 1 {f(fw)},{f(r)} L{f(fw)},{f(H-r)} A{f(r)},{f(r)} 0 0 1 {f(fw-r)},{f(H)} "
+            f"L{f(r)},{f(H)} A{f(r)},{f(r)} 0 0 1 0,{f(H-r)} L0,{f(r)} A{f(r)},{f(r)} 0 0 1 {f(r)},0 Z")
+    open(f"{RES}/drawable/pulse_a{tag(a)}.xml", "w").write(f'''<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="{w:.0f}dp" android:height="{H:.0f}dp" android:viewportWidth="{w:.2f}" android:viewportHeight="{H:.0f}">
+            <path android:name="glow" android:pathData="{fill}" android:fillColor="#FFFFFFFF" android:fillAlpha="0.06" />
+        </vector>
+    </aapt:attr>
+    <target android:name="glow">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0.06" android:valueTo="0.34" android:valueType="floatType"
+                android:duration="900" android:repeatCount="-1" android:repeatMode="reverse" android:interpolator="@android:interpolator/fast_out_slow_in" />
+        </aapt:attr>
+    </target>
+</animated-vector>
+''')
     for s in SECONDS:
         avd = f'''<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
     <aapt:attr name="android:drawable">
@@ -51,5 +69,5 @@ for a in ASPECTS:
 </animated-vector>
 '''
         open(f"{RES}/drawable/ring_run_a{tag(a)}_s{s}.xml", "w").write(avd)
-        open(f"{RES}/layout/slide_a{tag(a)}_s{s}.xml", "w").write(TEMPLATE.replace("@drawable/RING", f"@drawable/ring_run_a{tag(a)}_s{s}"))
+        open(f"{RES}/layout/slide_a{tag(a)}_s{s}.xml", "w").write(TEMPLATE.replace("@drawable/RING", f"@drawable/ring_run_a{tag(a)}_s{s}").replace("@drawable/PULSE", f"@drawable/pulse_a{tag(a)}"))
 print(f"{len(ASPECTS)} aspects x {len(SECONDS)} intervals")

@@ -13,7 +13,7 @@ import com.pulse.card.widget.PulseWidget
 import java.util.concurrent.TimeUnit
 
 /**
- * Generates summaries only while the screen is off. Screen off → wait a little → load the model
+ * On-device summaries are generated only while the screen is off; the Gemini API runs instantly. Screen off → wait a little → load the model
  * once → summarise what's new → unload. Screen on → stop immediately.
  */
 object Summarizer {
@@ -28,12 +28,17 @@ object Summarizer {
         }, f, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
-    /** New notification while the phone is in your pocket: queue it for the running/next batch. */
-    fun onNewItem(c: Context) { if (!c.getSystemService(PowerManager::class.java).isInteractive) schedule(c, delaySec = 20) }
+    /** New notification: the Gemini API batches it (see [CloudBatch]); the on-device model waits for screen-off. */
+    fun onNewItem(c: Context) {
+        val s = (c.applicationContext as App).prefs.now()
+        if (s.engine == AiEngine.CLOUD && s.aiReady) CloudBatch.kick(c)
+        else if (!c.getSystemService(PowerManager::class.java).isInteractive) schedule(c, delaySec = 20)
+    }
 
     fun schedule(c: Context, delaySec: Long) {
         val s = (c.applicationContext as App).prefs.now()
         if (!s.aiReady) return
+        if (s.engine == AiEngine.CLOUD) { CloudBatch.kick(c); return }
         val constraints = Constraints.Builder().setRequiresBatteryNotLow(true).setRequiresCharging(s.chargingOnly)
             .setRequiredNetworkType(if (s.engine == AiEngine.CLOUD) NetworkType.CONNECTED else NetworkType.NOT_REQUIRED).build()
         WorkManager.getInstance(c).enqueueUniqueWork(WORK, ExistingWorkPolicy.KEEP,

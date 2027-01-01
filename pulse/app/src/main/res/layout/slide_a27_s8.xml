@@ -5,6 +5,10 @@
     <!-- Card layers, each tinted at runtime with the app's colour. -->
     <ImageView android:id="@+id/bg_fill" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/shape_fill" android:importantForAccessibility="no" />
     <ImageView android:id="@+id/bg_glow" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/shape_glow" android:importantForAccessibility="no" />
+    <!-- Urgent: soft breathing fill in the app's colour (hidden unless Gemini rated the notification urgent). -->
+    <ProgressBar android:id="@+id/pulse" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone"
+        android:indeterminate="true" android:indeterminateOnly="false" android:maxWidth="4000dp" android:maxHeight="4000dp" android:minWidth="0dp" android:minHeight="0dp"
+        android:indeterminateDrawable="@drawable/pulse_a27" android:indeterminateTint="#FFFFFFFF" android:importantForAccessibility="no" />
     <!-- Border timer: faint full outline + bright line that runs around it once per slide. -->
     <ImageView android:id="@+id/bg_stroke" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/ring_track_a22" android:importantForAccessibility="no" />
     <ProgressBar android:id="@+id/ring" android:layout_width="match_parent" android:layout_height="match_parent"

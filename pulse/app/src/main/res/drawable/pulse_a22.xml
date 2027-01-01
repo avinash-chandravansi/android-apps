@@ -1,0 +1,13 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="220dp" android:height="100dp" android:viewportWidth="220.00" android:viewportHeight="100">
+            <path android:name="glow" android:pathData="M16.00,0 L204.00,0 A16.00,16.00 0 0 1 220.00,16.00 L220.00,84.00 A16.00,16.00 0 0 1 204.00,100.00 L16.00,100.00 A16.00,16.00 0 0 1 0,84.00 L0,16.00 A16.00,16.00 0 0 1 16.00,0 Z" android:fillColor="#FFFFFFFF" android:fillAlpha="0.06" />
+        </vector>
+    </aapt:attr>
+    <target android:name="glow">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="fillAlpha" android:valueFrom="0.06" android:valueTo="0.34" android:valueType="floatType"
+                android:duration="900" android:repeatCount="-1" android:repeatMode="reverse" android:interpolator="@android:interpolator/fast_out_slow_in" />
+        </aapt:attr>
+    </target>
+</animated-vector>
